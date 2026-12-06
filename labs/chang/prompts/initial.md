@@ -36,3 +36,21 @@ source-to-output mapping for review before any conversion code is written.
 > 6. Full PI name is Steve Chang. Experimenters let's list Taylor Wise and Jeffrey Walker. For metadata contact we can put Taylor Wise. No prior conversion code exists. I don't have camera manufacturer information yet.
 >
 > 7. I provided access to these URLs, so let me know if you have trouble
+
+## Request 3 — The silent first run and the 2026-12 upload
+
+The first dispatch run (2026-12-04) converted nothing and still recorded all
+four sessions as converted and uploaded. Its one-session downloads lacked
+`SubjectRecord.csv`, and the converter exited 0 without cohort metadata.
+
+> been havin all kinds of problems lately
+
+> oh yeah theres new chang data too so make sure its compatible - I think they added some new data streams
+
+Dispatch now downloads the subject table with each session, seeds
+`sessions.tsv`, and fails a session whose conversion exits 0 without output.
+The converter reports unconverted session folders through `--results` and exits
+1 when sessions fail or nothing converts. The 2026-12 upload's new streams are
+handled as follows. The overhead seventh camera and the repeated `Take_`
+camera numbers are resolved by device serial (Q9). The lab-built NWB file is
+reported and left for the requester (Q8).

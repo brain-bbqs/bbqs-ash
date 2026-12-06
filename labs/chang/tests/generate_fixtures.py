@@ -23,20 +23,7 @@ def write_json(path: Path, data: object) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def build_example_raw() -> None:
-    if EXAMPLE_RAW.exists():
-        shutil.rmtree(EXAMPLE_RAW)
-    video_session = EXAMPLE_RAW / "20260623_Mew_Mele"
-    event_session = EXAMPLE_RAW / "01_-_Self_Reward" / "20260924_Mele_Mew"
-    video_session.mkdir(parents=True)
-    event_session.mkdir(parents=True)
-
-    (EXAMPLE_RAW / "SubjectRecord.csv").write_text(
-        "Dyad,Animal 1 Name,Animal 1 Sex,Animal 1 DOB,Animal 2 Name,Animal 2 Sex,Animal 2 DOB,Relationship\n"
-        "1,Mele,F,5/1/2019,Mew,F,6/23/2023,Mother - Daughter\n",
-        encoding="utf-8",
-    )
-    video_path = video_session / "Mew_Mele_2026-06-23_05.12.37_PM-Camera_1_M122969.avi"
+def write_video(path: Path, /) -> None:
     subprocess.run(
         [
             "ffmpeg",
@@ -50,11 +37,37 @@ def build_example_raw() -> None:
             "-c:v",
             "mjpeg",
             "-y",
-            str(video_path),
+            str(path),
         ],
         check=True,
     )
+
+
+def build_example_raw() -> None:
+    if EXAMPLE_RAW.exists():
+        shutil.rmtree(EXAMPLE_RAW)
+    video_session = EXAMPLE_RAW / "20260623_Mew_Mele"
+    event_session = EXAMPLE_RAW / "01_-_Self_Reward" / "20260924_Mele_Mew"
+    video_session.mkdir(parents=True)
+    event_session.mkdir(parents=True)
+
+    (EXAMPLE_RAW / "SubjectRecord.csv").write_text(
+        "Dyad,Animal 1 Name,Animal 1 Sex,Animal 1 DOB,Animal 2 Name,Animal 2 Sex,Animal 2 DOB,Relationship\n"
+        "1,Mele,F,5/1/2019,Mew,F,6/23/2023,Mother - Daughter\n",
+        encoding="utf-8",
+    )
+    write_video(video_session / "Mew_Mele_2026-06-23_05.12.37_PM-Camera_1_M122969.avi")
     (video_session / "Calibration_Wanding.csv").write_text("calibration fixture\n", encoding="utf-8")
+
+    # The 2026-12 upload layout: Take_ filenames, Motive numbers that repeat (two Camera_5) or moved
+    # (the new overhead camera is Camera_4), and a lab-built NWB beside the videos.
+    take_session = EXAMPLE_RAW / "20261105_Mele_Mew"
+    take_session.mkdir()
+    for camera_serial in ("5_M122963", "5_M122856", "4_M128567"):
+        write_video(take_session / f"Take_2026-11-05_11.11.11_AM-Camera_{camera_serial}.avi")
+    (take_session / "sub-dyad1_ses-20261105T111111_behavior_image.nwb").write_text(
+        "NWB fixture placeholder\n", encoding="utf-8"
+    )
 
     stem = "20260924_Mele_Mew"
     write_json(

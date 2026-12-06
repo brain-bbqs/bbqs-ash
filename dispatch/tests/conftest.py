@@ -21,3 +21,11 @@ def archive(monkeypatch) -> dict[str, list[RemoteAsset]]:
         dispatch, "list_assets", lambda dandiset_id: sorted(dandisets.get(dandiset_id, []), key=lambda a: a.path)
     )
     return dandisets
+
+
+@pytest.fixture(autouse=True)
+def waits(monkeypatch) -> list[float]:
+    """The seconds dispatch would have slept between upload attempts, recorded instead of slept."""
+    slept: list[float] = []
+    monkeypatch.setattr(dispatch, "wait", slept.append)
+    return slept

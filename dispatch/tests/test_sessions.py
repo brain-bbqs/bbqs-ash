@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # dispatch/
 
-from remote import RemoteAsset, published_sessions  # noqa: E402
+from remote import RemoteAsset, discover_remote_sessions, published_sessions  # noqa: E402
 from sessions import SessionSpec, SessionSpecError, discover_sessions, load_session_specs  # noqa: E402
 
 pytestmark = pytest.mark.ai_generated
@@ -112,6 +112,19 @@ def test_load_session_specs_reads_context_outputs_and_seed(tmp_path):
     ("project_key", "session_id", "published"),
     [
         (
+            "chang",
+            "20260924_Mele_Mew",
+            ["sourcedata/rawbids/sub-cohort1/ses-20260924/beh/sub-cohort1_ses-20260924_task-selfreward_events.tsv"],
+        ),
+        (
+            "chang",
+            "20261105_Mele_Mew",
+            [
+                "sourcedata/rawbids/sub-cohort1/ses-20261105/beh/"
+                "sub-cohort1_ses-20261105_task-unknown_recording-camera7_video.avi"
+            ],
+        ),
+        (
             "kemere",
             "07102026-Session1",
             ["sourcedata/rawbids/sub-multi/ses-20260710/sub-multi_ses-20260710_scans.tsv"],
@@ -165,3 +178,25 @@ def test_one_zhang_animal_alone_does_not_count_as_published():
     actual = published_sessions(["0236HS3_0237HS4_20260331_101851.rec"], outputs=spec.outputs[0], assets=assets)
 
     assert actual == set()
+
+
+@pytest.mark.parametrize(
+    "session_path", ["sourcedata/raw/20261105_Mele_Mew", "sourcedata/raw/01_-_Self_Reward/20260924_Mele_Mew"]
+)
+def test_chang_sessions_download_with_the_subject_table(session_path):
+    """Without it the converter finds no cohort for the session (the 2026-12-04 run)."""
+    spec = load_session_specs(Path(__file__).resolve().parents[1] / "sessions.json")["chang"]
+    assets = [
+        RemoteAsset(path=path, size=1, modified="m")
+        for path in (
+            "sourcedata/raw/SubjectRecord.csv",
+            "sourcedata/raw/.transfer/transfer.json",
+            f"{session_path}/video.avi",
+        )
+    ]
+
+    sessions = discover_remote_sessions(assets, include=spec.include, exclude=spec.exclude, context=spec.context)
+
+    assert [session.download_paths for session in sessions] == [
+        [f"{session_path}/", "sourcedata/raw/SubjectRecord.csv"]
+    ]

@@ -15,8 +15,11 @@ registered project (see projects.json), one session at a time:
      over that one-session tree (inside the project's container_image when
      it names one), ``dandi upload`` the output, and delete both local
      copies before the next session. The manifest marks a session's upload
-     pending before it starts and clears the mark only once it succeeds, so
-     a failed, interrupted, or --skip-upload'ed upload is retried next run.
+     pending before it starts and clears the mark only once it succeeds.
+     Each upload is tried --attempts times, --backoff minutes apart. One
+     that still fails keeps its output on disk and the project carries on:
+     the next session's upload sends it too, the project tries once more at
+     its end, and the next run retries whatever is still pending first.
 
 --skip-download keeps the older mode for a full local copy: sessions found
 on disk, converted in one invocation, and uploaded once.
@@ -82,7 +85,9 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -90,6 +95,7 @@ from commands import run
 from registry import DEFAULT_UPLOAD_VALIDATION, Project, load_registry
 from remote import (
     DANDI_API_KEY_ENV_VAR,
+    OutputRule,
     RemoteAsset,
     RemoteSession,
     discover_remote_sessions,
@@ -115,6 +121,57 @@ DANDI_INSTANCE = "ember-dandi"
 RECORD_RUN_SCRIPT = Path("dispatch") / "record_run.py"
 # Where a convert_command's {results} placeholder points, inside the run's record.
 RESULTS_FILENAME = "results.json"
+
+# dandi upload makes live metadata lookups (such as ontobee.org for species)
+# that fail transiently, with a 500 or a read timeout, and recover later.
+DEFAULT_UPLOAD_ATTEMPTS = 3
+DEFAULT_UPLOAD_BACKOFF_MINUTES = (1.0, 5.0, 15.0)
+
+
+@dataclass(frozen=True)
+class UploadRetry:
+    """How many times to try each ``dandi upload``, and how many minutes to
+    wait after each failed attempt. The last wait repeats when there are more
+    attempts than waits."""
+
+    attempts: int = DEFAULT_UPLOAD_ATTEMPTS
+    backoff_minutes: tuple[float, ...] = DEFAULT_UPLOAD_BACKOFF_MINUTES
+
+    def __post_init__(self) -> None:
+        if self.attempts < 1:
+            raise ValueError(f"upload attempts must be at least 1, got {self.attempts}")
+        if any(minutes < 0 for minutes in self.backoff_minutes):
+            raise ValueError(f"upload backoff must not be negative, got {self.backoff_minutes}")
+
+    def wait_after(self, attempt: int, /) -> float:
+        """Seconds to wait after failed attempt *attempt* (counted from 1)."""
+        if not self.backoff_minutes:
+            return 0.0
+        minutes = self.backoff_minutes[min(attempt, len(self.backoff_minutes)) - 1]
+        seconds = minutes * 60
+        return seconds
+
+
+DEFAULT_UPLOAD_RETRY = UploadRetry()
+
+
+class UploadFailed(RuntimeError):
+    """An upload never succeeded this run. Its output stays pending for the next run."""
+
+
+def wait(seconds: float, /) -> None:
+    time.sleep(seconds)
+
+
+def annotate(*, level: str, title: str, message: str) -> None:
+    """A GitHub Actions annotation, printed only when running in Actions."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::{level} title={title}::{message}", flush=True)
+
+
+def upload_step(attempt: int, /) -> str:
+    step = f"upload-attempt-{attempt}"
+    return step
 
 
 def now_iso() -> str:
@@ -190,6 +247,21 @@ def has_output(standardized_dir: Path, /) -> bool:
     return found
 
 
+def session_has_output(standardized_dir: Path, /, *, session_id: str, outputs: list[OutputRule]) -> bool:
+    """Whether *standardized_dir* holds output of *session_id*: a file matching one of the ``outputs`` rules
+    naming the session, or, when no rule names it, anything ``dandi upload`` would send."""
+    globs = [pattern for pattern in (rule.output_glob(session_id) for rule in outputs) if pattern is not None]
+    if not globs:
+        return has_output(standardized_dir)
+    paths = (
+        path.relative_to(standardized_dir).as_posix()
+        for path in (standardized_dir.rglob("*") if standardized_dir.is_dir() else [])
+        if path.is_file()
+    )
+    found = any(match_glob(pattern=pattern, path=path) for path in paths for pattern in globs)
+    return found
+
+
 def free_bytes(path: Path, /) -> int:
     free = shutil.disk_usage(path).free
     return free
@@ -246,8 +318,18 @@ def record_validation(
 
 
 def dandi_upload(
-    project: Project, standardized_dir: Path, *, tracking: TrackingDataset, dandi_image: str, dry_run: bool
+    project: Project,
+    standardized_dir: Path,
+    *,
+    tracking: TrackingDataset,
+    dandi_image: str,
+    dry_run: bool,
+    attempt: int = 1,
+    record_dir: Path | None = None,
 ) -> None:
+    """Upload *standardized_dir* as one recorded step, at *record_dir* or a new
+    ``upload-attempt-<attempt>`` record. A retry skips the validation record,
+    since the output it would validate has not changed."""
     if not dry_run and not standardized_dir.is_dir():
         log.info("[%s] no standardized output yet at %s, skipping upload", project.key, standardized_dir)
         return
@@ -282,22 +364,34 @@ def dandi_upload(
         forward_env=forward_env,
         literal_env=DANDI_CACHE_ENV,
     )
-    if project.upload_validation != DEFAULT_UPLOAD_VALIDATION:
+    if project.upload_validation != DEFAULT_UPLOAD_VALIDATION and attempt == 1:
         record_validation(project, tracking=tracking, image=image, env=upload_env, dry_run=dry_run)
+    message = f"[{project.key}] Upload {standardized_dir.name} to {DANDI_INSTANCE}"
+    if attempt > 1:
+        message += f" (attempt {attempt})"
     tracking.record(
         cmd=cmd,
         container=image.name,
-        record_dir=tracking.new_record_dir(project_key=project.key, step="upload"),
+        record_dir=record_dir or tracking.new_record_dir(project_key=project.key, step=upload_step(attempt)),
         context={
             "project": project.key,
             "step": "upload",
+            "attempt": attempt,
             "standardized_dandiset_id": project.standardized_dandiset_id,
             "image": image.url,
         },
-        message=f"[{project.key}] Upload {standardized_dir.name} to {DANDI_INSTANCE}",
+        message=message,
         env=upload_env,
         dry_run=dry_run,
     )
+
+
+def record_location(record_dir: Path, /, *, tracking: TrackingDataset) -> str:
+    """Where a failed upload's stderr is kept, relative to the tracking dataset."""
+    if not record_dir.is_dir():
+        return "none, it failed fetching dandiset.yaml before the upload step started"
+    location = f"{record_dir.relative_to(tracking.root)}/stderr"
+    return location
 
 
 def upload_pending_output(
@@ -308,12 +402,69 @@ def upload_pending_output(
     tracking: TrackingDataset,
     dandi_image: str,
     dry_run: bool,
+    retry: UploadRetry = DEFAULT_UPLOAD_RETRY,
+) -> bool:
+    """Upload, retrying with backoff, then clear the manifest's pending mark.
+
+    Each attempt is its own record. Returns False once every attempt failed, with the mark still set, so a
+    later upload or the next run retries it.
+    """
+    for attempt in range(1, retry.attempts + 1):
+        record_dir = tracking.new_record_dir(project_key=project.key, step=upload_step(attempt))
+        try:
+            dandi_upload(
+                project,
+                standardized_dir,
+                tracking=tracking,
+                dandi_image=dandi_image,
+                dry_run=dry_run,
+                attempt=attempt,
+                record_dir=record_dir,
+            )
+        except subprocess.CalledProcessError as error:
+            where = record_location(record_dir, tracking=tracking)
+            if attempt == retry.attempts:
+                summary = (
+                    f"upload to {project.standardized_dandiset_id} failed after {attempt} attempt(s), "
+                    "its output stays pending and is retried later"
+                )
+                log.error("[%s] %s. Last record: %s", project.key, summary, where)
+                annotate(level="error", title=project.key, message=f"{summary}. Last record: {where}")
+                return False
+            delay = retry.wait_after(attempt)
+            summary = (
+                f"upload attempt {attempt}/{retry.attempts} failed (exit {error.returncode}), "
+                f"retrying in {delay / 60:g} min"
+            )
+            log.warning("[%s] %s. Record: %s", project.key, summary, where)
+            annotate(level="warning", title=project.key, message=f"{summary}. Record: {where}")
+            wait(delay)
+            continue
+        if attempt > 1:
+            log.info("[%s] upload succeeded on attempt %d/%d", project.key, attempt, retry.attempts)
+        state.mark_uploaded()
+        tracking.save_state(state=state, project_key=project.key, dry_run=dry_run)
+        return True
+    return False
+
+
+def report_outcome(
+    project: Project, /, *, pending: dict[str, str], failed: dict[str, str], upload_failed: bool
 ) -> None:
-    """Upload, then clear the manifest's pending mark. A failed upload
-    raises before the mark is cleared, so the next run retries it."""
-    dandi_upload(project, standardized_dir, tracking=tracking, dandi_image=dandi_image, dry_run=dry_run)
-    state.mark_uploaded()
-    tracking.save_state(state=state, project_key=project.key, dry_run=dry_run)
+    """Report unconverted sessions, and fail the project when they include failures or an upload never
+    succeeded."""
+    upload_error = (
+        f"upload to {project.standardized_dandiset_id} never succeeded this run, "
+        "its output stays pending for the next run"
+    )
+    try:
+        report_unconverted(project, pending=pending, failed=failed)
+    except ConversionIncomplete as error:
+        if upload_failed:
+            raise ConversionIncomplete(f"{error}. Also, {upload_error}") from error
+        raise
+    if upload_failed:
+        raise UploadFailed(upload_error)
 
 
 def convert(
@@ -556,6 +707,7 @@ def process_project(
     shared_standardized: bool = False,
     ash_commit: str | None = None,
     max_sessions: int | None = None,
+    upload_retry: UploadRetry = DEFAULT_UPLOAD_RETRY,
 ) -> None:
     incoming_dir = incoming_root / project.incoming_dandiset_id
     standardized_dir = standardized_root / project.standardized_dandiset_id
@@ -577,6 +729,7 @@ def process_project(
         dry_run=dry_run,
         current_hash=current_hash,
         ash_commit=ash_commit,
+        upload_retry=upload_retry,
     )
     if skip_download:
         log.info("[%s] --skip-download set, converting the local copy in one pass", project.key)
@@ -600,6 +753,7 @@ def process_local(
     dry_run: bool,
     current_hash: str | None,
     ash_commit: str | None,
+    upload_retry: UploadRetry,
 ) -> None:
     """Convert every new session of an existing local copy of the incoming dandiset at once."""
     script_changed = current_hash is not None and current_hash != state.script_sha256
@@ -632,6 +786,7 @@ def process_local(
         tracking=tracking,
         dandi_image=dandi_image,
         dry_run=dry_run,
+        retry=upload_retry,
     )
     if not pending_sessions and not script_changed:
         if not state.upload_pending or skip_upload:
@@ -645,7 +800,8 @@ def process_local(
             )
             return
         log.info("[%s] nothing new to convert, retrying an upload that never succeeded", project.key)
-        upload_pending_output(**upload_kwargs)
+        if not upload_pending_output(**upload_kwargs):
+            raise UploadFailed(f"upload to {project.standardized_dandiset_id} never succeeded this run")
         return
 
     if script_changed:
@@ -703,6 +859,7 @@ def process_local(
         state.upload_pending = True
     tracking.save_state(state=state, project_key=project.key, dry_run=dry_run)
 
+    upload_failed = False
     if skip_upload:
         pass
     elif not state.upload_pending:
@@ -711,9 +868,9 @@ def process_local(
         # re-checksums the whole dandiset.
         log.info("[%s] no session converted this run, skipping upload", project.key)
     else:
-        upload_pending_output(**upload_kwargs)
+        upload_failed = not upload_pending_output(**upload_kwargs)
 
-    report_unconverted(project, pending=unconverted["pending"], failed=unconverted["failed"])
+    report_outcome(project, pending=unconverted["pending"], failed=unconverted["failed"], upload_failed=upload_failed)
 
 
 def select_sessions(
@@ -752,9 +909,14 @@ def process_lazily(
     current_hash: str | None,
     ash_commit: str | None,
     max_sessions: int | None,
+    upload_retry: UploadRetry,
 ) -> None:
     """Find sessions from the archive's asset listing, then download, convert, upload and delete one
-    session at a time, so the runner never holds more than one session's data."""
+    session at a time, so the runner never holds more than one session's data.
+
+    A failed upload does not stop the project. Its output stays on disk and pending, so the next session's
+    upload of the whole standardized directory sends it too. Should no later upload succeed, the project
+    tries once more at its end and then fails."""
     if project.incoming_dandiset_id == project.standardized_dandiset_id:
         # Clearing one session's output would delete the next session's download.
         raise ValueError(f"[{project.key}] per-session runs need distinct incoming and standardized dandisets")
@@ -782,15 +944,33 @@ def process_lazily(
         )
         tracking.save_state(state=state, project_key=project.key, dry_run=dry_run)
 
-    upload_kwargs = dict(
-        project=project, state=state, standardized_dir=standardized_dir, tracking=tracking, dandi_image=dandi_image
-    )
+    # Whether the latest upload gave up, and whether anything happened since,
+    # which makes one more try at the end of the project worth it.
+    upload_failed = False
+    retry_at_end = False
+
+    def upload() -> None:
+        nonlocal upload_failed, retry_at_end
+        uploaded = upload_pending_output(
+            project=project,
+            state=state,
+            standardized_dir=standardized_dir,
+            tracking=tracking,
+            dandi_image=dandi_image,
+            dry_run=dry_run,
+            retry=upload_retry,
+        )
+        upload_failed = not uploaded
+        retry_at_end = False
+        if uploaded and not dry_run:
+            clear_dir(standardized_dir, keep_hidden=True)
+        elif not uploaded:
+            log.info("[%s] continuing, the next upload sends this output too", project.key)
+
     if state.upload_pending and has_output(standardized_dir):
         if not skip_upload:
             log.info("[%s] retrying an upload that never succeeded", project.key)
-            upload_pending_output(**upload_kwargs, dry_run=dry_run)
-            if not dry_run:
-                clear_dir(standardized_dir, keep_hidden=True)
+            upload()
     elif state.upload_pending:
         forgotten = state.forget_unuploaded()
         log.warning(
@@ -838,7 +1018,6 @@ def process_lazily(
             published_assets=published_assets,
             tracking=tracking,
             dandi_image=dandi_image,
-            skip_upload=skip_upload,
             dry_run=dry_run,
             current_hash=current_hash,
             ash_commit=ash_commit,
@@ -846,8 +1025,15 @@ def process_lazily(
         if outcome is not None:
             kind, reason = outcome
             (pending if kind == "pending" else failed)[session.session_id] = reason
+            retry_at_end = upload_failed
+        elif not skip_upload:
+            upload()
 
-    report_unconverted(project, pending=pending, failed=failed)
+    if retry_at_end and state.upload_pending and has_output(standardized_dir):
+        log.info("[%s] trying the pending upload once more before finishing the project", project.key)
+        upload()
+
+    report_outcome(project, pending=pending, failed=failed, upload_failed=upload_failed and state.upload_pending)
 
 
 def convert_session(
@@ -863,20 +1049,21 @@ def convert_session(
     published_assets,
     tracking: TrackingDataset,
     dandi_image: str,
-    skip_upload: bool,
     dry_run: bool,
     current_hash: str | None,
     ash_commit: str | None,
 ) -> tuple[str, str] | None:
-    """Download, convert and upload one session, then delete its local copies.
+    """Download and convert one session, then delete its downloaded inputs. Its output is left for the
+    caller to upload.
 
     Returns None once converted, or ``(kind, reason)`` for a session left pending or failed. An unexplained
-    conversion failure raises, as a broken converter would fail every session alike.
+    conversion failure raises, as a broken converter would fail every session alike. A conversion that exits
+    0 without writing the session's output (``session_has_output``) has failed that session.
     """
     session_id = session.session_id
     if not dry_run:
         clear_dir(incoming_dir, keep_hidden=False)
-        # A skipped upload leaves its output here for the next run to upload.
+        # Output a failed or skipped upload left here is sent with the next upload.
         if not state.upload_pending:
             clear_dir(standardized_dir, keep_hidden=True)
         incoming_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -921,6 +1108,11 @@ def convert_session(
             dry_run=dry_run,
             downloaded=session.download_paths,
         )
+        if not dry_run and not any(session_id in unconverted[kind] for kind in ("pending", "failed")):
+            if not session_has_output(standardized_dir, session_id=session_id, outputs=session_spec.outputs):
+                reason = "the conversion exited 0 but wrote no output for this session"
+                log.error("[%s] %s: %s", project.key, session_id, reason)
+                unconverted["failed"][session_id] = reason
         for kind in ("pending", "failed"):
             if session_id in unconverted[kind]:
                 reason = unconverted[kind][session_id]
@@ -945,21 +1137,18 @@ def convert_session(
         state.last_run_at = converted_at
         state.upload_pending = True
         tracking.save_state(state=state, project_key=project.key, dry_run=dry_run)
-        if not skip_upload:
-            upload_pending_output(
-                project=project,
-                state=state,
-                standardized_dir=standardized_dir,
-                tracking=tracking,
-                dandi_image=dandi_image,
-                dry_run=dry_run,
-            )
-            if not dry_run:
-                clear_dir(standardized_dir, keep_hidden=True)
     finally:
         if not dry_run:
             clear_dir(incoming_dir, keep_hidden=False)
     return None
+
+
+def parse_minutes(value: str, /) -> tuple[float, ...]:
+    try:
+        minutes = tuple(float(part) for part in value.split(",") if part.strip())
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"expected comma-separated minutes, got {value!r}") from error
+    return minutes
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -1029,6 +1218,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--skip-upload", action="store_true", help="Don't run 'dandi upload' after conversion.")
     parser.add_argument(
+        "--attempts",
+        type=int,
+        default=DEFAULT_UPLOAD_ATTEMPTS,
+        help=f"Times to try each 'dandi upload' before leaving it pending (default: {DEFAULT_UPLOAD_ATTEMPTS}).",
+    )
+    parser.add_argument(
+        "--backoff",
+        type=parse_minutes,
+        default=DEFAULT_UPLOAD_BACKOFF_MINUTES,
+        help="Comma-separated minutes to wait after each failed upload attempt, the last repeating "
+        f"(default: {','.join(f'{minutes:g}' for minutes in DEFAULT_UPLOAD_BACKOFF_MINUTES)}).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Log every action without downloading, converting, uploading, or writing state.",
@@ -1053,6 +1255,12 @@ def main(argv: list[str] | None = None) -> int:
     log.info("incoming_root=%s", args.incoming_root)
     log.info("standardized_root=%s", args.standardized_root)
     log.info("tracking=%s", args.tracking)
+
+    try:
+        upload_retry = UploadRetry(attempts=args.attempts, backoff_minutes=args.backoff)
+    except ValueError as error:
+        log.error("%s", error)
+        return 2
 
     tracking = TrackingDataset(root=args.tracking)
     if not args.dry_run:
@@ -1102,6 +1310,7 @@ def main(argv: list[str] | None = None) -> int:
                 shared_standardized=standardized_id_counts[project.standardized_dandiset_id] > 1,
                 ash_commit=commit,
                 max_sessions=args.limit,
+                upload_retry=upload_retry,
             )
         except Exception:
             log.exception("[%s] failed; continuing with remaining projects", project.key)
