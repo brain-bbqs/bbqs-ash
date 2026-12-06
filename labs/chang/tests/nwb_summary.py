@@ -54,7 +54,10 @@ def summarize_nwb(path: Path, /) -> dict:
         nwb.visititems(lambda name, item: objects.setdefault(name, _describe(item)))
         links = {
             f"{name}/{key}": link.path
-            for name, group in [("", nwb), *((name, nwb[name]) for name in objects if isinstance(nwb[name], h5py.Group))]
+            for name, group in [
+                ("", nwb),
+                *((name, nwb[name]) for name in objects if isinstance(nwb[name], h5py.Group)),
+            ]
             for key in group
             if isinstance(link := group.get(key, getlink=True), h5py.SoftLink)
         }
