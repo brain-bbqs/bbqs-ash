@@ -32,7 +32,7 @@ class SessionSpec:
 
     ``context`` globs name the inputs a session's conversion reads outside
     its own folder. ``outputs`` rules recognize a session already published
-    in the standardized dandiset. ``seed`` globs name standardized files a
+    in the standardized dandiset, or just written by its conversion. ``seed`` globs name standardized files a
     conversion merges into rather than rewrites, fetched before it runs.
     """
 

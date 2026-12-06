@@ -12,7 +12,7 @@ Dispatch never downloads a whole incoming dandiset. It works from the archive's 
 3. Pick the sessions to convert. These are the ones never converted (newest first, by when their assets last changed on the archive), then those converted by different code. "Code" covers the conversion script and every repository file `convert_command` names as `{repo_root}/...`, such as a batch driver or a config (sha256, recorded per session). A session an earlier run left pending or failed is skipped until its inputs or the code change. `--limit <n>` caps how many are converted per project this run.
 4. For each picked session, in turn:
    1. Empty the local incoming copy, check that the disk has room for the session, and `dandi download --preserve-tree` just its input folders and files into `<ember-incoming>/<incoming_dandiset_id>/`. Files matching the project's `seed` globs are also fetched from the standardized dandiset, for converters that merge into them (Talmo's `participants.tsv`).
-   2. Run the lab's conversion command over that one-session tree, writing into `<ember-standardized>/<standardized_dandiset_id>/`. `overwrite_flag` is appended when the session is being reconverted after a code change.
+   2. Run the lab's conversion command over that one-session tree, writing into `<ember-standardized>/<standardized_dandiset_id>/`. `overwrite_flag` is appended when the session is being reconverted after a code change. A command that exits 0 without writing the session's output has failed that session. The output is the files matching the session's `outputs` rule, or anything at all when no rule names the session.
       If the project names a `container_image`, this step runs inside it (through Apptainer) instead of directly on the runner host. The image holds only the lab's runtime environment (e.g. FFmpeg for Kemere), not the code or data, which are bind-mounted in at run time from the same host paths. Otherwise it runs directly on the runner host, which must then already have whatever the conversion script needs installed.
       A command can report a session it couldn't convert through the `{results}` placeholder. That is a JSON file of `{"pending": {session_id: reason}, "failed": {session_id: reason}}`, keyed by the same session ids `sessions.json` discovers. `pending` sessions are waiting on inputs not uploaded yet. They are logged as a warning and the run still passes. `failed` sessions fail the project once every other session has been tried. Either kind is recorded with a fingerprint of its inputs and code, so it is not downloaded again until one changes. A nonzero exit without a results file fails the whole project, since a broken converter would fail every session alike.
    3. `dandi upload` the standardized directory, also inside `--dandi-image`. Dispatch first fetches just that dandiset's `dandiset.yaml`, since `dandi upload` needs one on disk to know where it is uploading. The manifest marks the session as not yet uploaded before the upload starts, and clears the mark only once `dandi upload` exits cleanly.
@@ -82,7 +82,7 @@ Keyed by project key, under a top-level `"labs"` object — the `lab` name alone
 | `include` | Non-empty list of globs (relative to the incoming project dir) whose directory matches are sessions. Matches from all patterns are unioned; only directories count (stray files alongside them are ignored). |
 | `exclude` | Optional list of globs to drop from that union, matched against either the session's basename or its path relative to the incoming project dir. |
 | `context` | Optional list of globs naming inputs the converter reads outside the session folder, downloaded along with it. Each is relative to the session folder (`../Videos`) or, starting with `/`, to the dandiset root. A matched folder is downloaded whole. |
-| `outputs` | Optional list of rules recognizing a session already published in the standardized dandiset, used only to rebuild a missing manifest. `pattern` is a regular expression searched in the session id. Its named groups fill the `{...}` fields of `glob`, matched against standardized asset paths. The session counts as published once `count` (default 1) assets match. |
+| `outputs` | Optional list of rules recognizing a session already published in the standardized dandiset. They rebuild a missing manifest, and they tell a lazy run whether a conversion wrote the session's output. `pattern` is a regular expression searched in the session id. Its named groups fill the `{...}` fields of `glob`, matched against standardized asset paths. The session counts as published once `count` (default 1) assets match. |
 | `seed` | Optional list of globs over standardized asset paths that the converter merges into rather than rewrites, such as BIDS `participants.tsv`. They are downloaded into the output before each session converts, so a one-session run does not shrink them. |
 
 A session's id is its directory's basename.
@@ -147,9 +147,14 @@ events, or both. `track_source_changes` is enabled so an already converted
 session is scheduled again when later uploads add or replace files beneath its
 source directory; unchanged projects retain the default session-id-only
 tracking. The command adds missing media without recopying unchanged AVIs and
-regenerates events from all JSON currently present. It is ready for a real cron
-run after `ghcr.io/brain-bbqs/chang-u01da063534-ingest:latest` is first
-published on merge. Output metadata still marked provisional is tracked in
+regenerates events from all JSON currently present. Each session downloads with
+`sourcedata/raw/SubjectRecord.csv` (or a future `participants.tsv`) through
+`context`, since cohort identity comes from it. Without it the first lazy run
+(2026-12-04) converted nothing. Each `sub-<cohort>_sessions.tsv` is fetched
+first (`seed`). A session counts as published once a file of its date is under
+`sourcedata/rawbids/sub-*/ses-<date>/beh/`. The converter reports session folders
+it could not convert through `{results}`. Output metadata still marked
+provisional is tracked in
 [`labs/chang/OPEN_QUESTIONS.md`](../labs/chang/OPEN_QUESTIONS.md).
 
 Note: Kemere's `incoming_dandiset_id` in `projects.json` is still a placeholder (`000477`) — fill it in with the real assigned id before relying on a cron run against it. (`standardized_dandiset_id` is the real assigned id, `000525`.)

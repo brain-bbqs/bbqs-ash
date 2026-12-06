@@ -95,6 +95,8 @@ class Runner:
             results = {"pending": {}, "failed": {}}
             for session in sessions:
                 kind = self.results.get(session)
+                if kind == "silent":
+                    continue  # exits 0 having written nothing, as Chang's converter once did
                 if kind:
                     results[kind][session] = f"{kind} reason"
                 else:
@@ -191,9 +193,9 @@ def test_limit_converts_only_the_newest_sessions(setup):
 
 def test_a_fresh_runner_skips_sessions_the_standardized_dandiset_already_publishes(setup):
     run, runner, tracking, _, archive = setup
-    archive["000002"] = [asset("sub-old/sub-old_ses-old.nwb")]
+    archive["000002"] = [asset("sub-ses-old.nwb")]
     spec = SessionSpec(
-        include=["raw/*"], outputs=[OutputRule(pattern=r"^ses-(?P<label>\w+)$", glob="sub-*/sub-*_ses-{label}.nwb")]
+        include=["raw/*"], outputs=[OutputRule(pattern=r"^ses-(?P<label>\w+)$", glob="sub-ses-{label}.nwb")]
     )
 
     run(spec=spec)
@@ -266,6 +268,36 @@ def test_a_failed_session_fails_the_project_after_the_rest_convert(setup):
     with pytest.raises(dispatch.ConversionIncomplete, match="ses-new"):
         run()  # still reported, without downloading it again
     assert runner.events == []
+
+
+def test_a_conversion_that_exits_0_without_output_fails_the_session(setup):
+    run, runner, tracking, _, _ = setup
+    runner.results["ses-new"] = "silent"
+
+    with pytest.raises(dispatch.ConversionIncomplete, match="ses-new: the conversion exited 0 but wrote no output"):
+        run()
+
+    state = tracking.load_state("test-lab")
+    assert set(state.converted_sessions) == {"ses-old"}
+    assert state.unconverted["ses-new"]["kind"] == "failed"
+    assert ("upload", ("sub-ses-old.nwb",)) in runner.events
+
+
+def test_output_left_by_an_earlier_session_does_not_count_for_a_silent_one(setup):
+    run, runner, tracking, _, archive = setup
+    runner.results["ses-new"] = "silent"
+    runner.fail_uploads = 3  # ses-old's output stays on disk, pending
+    spec = SessionSpec(
+        include=["raw/*"], outputs=[OutputRule(pattern=r"^ses-(?P<label>\w+)$", glob="sub-ses-{label}.nwb")]
+    )
+    archive["000001"][1] = asset("raw/ses-new/a.bin", modified="2025-01-01T00:00:00Z")  # converted after ses-old
+
+    with pytest.raises(dispatch.ConversionIncomplete, match="ses-new"):
+        run(spec=spec)
+
+    state = tracking.load_state("test-lab")
+    assert set(state.unconverted) == {"ses-new"}
+    assert set(state.converted_sessions) == {"ses-old"}
 
 
 def test_an_unexplained_conversion_failure_stops_the_project(setup, monkeypatch):
@@ -527,3 +559,44 @@ def test_attempts_and_backoff_flags_reach_the_retry_policy():
 
     assert (args.attempts, args.backoff) == (5, (0.5, 2.0))
     assert dispatch.parse_args([]).backoff == dispatch.DEFAULT_UPLOAD_BACKOFF_MINUTES
+
+
+@pytest.mark.parametrize(
+    ("files", "outputs", "expected"),
+    [
+        ([], [], False),
+        (["sub-a_ses-1.nwb"], [], True),
+        ([".ingest_state.json", "dandiset.yaml"], [], False),
+        (
+            ["sub-a/sub-a_ses-1.nwb"],
+            [OutputRule(pattern=r"^ses-(?P<label>\d+)$", glob="sub-*/sub-*_ses-{label}.nwb")],
+            True,
+        ),
+        (
+            ["sub-a/sub-a_ses-2.nwb"],
+            [OutputRule(pattern=r"^ses-(?P<label>\d+)$", glob="sub-*/sub-*_ses-{label}.nwb")],
+            False,
+        ),
+        (
+            ["sub-a/sub-a_ses-2.nwb"],
+            [OutputRule(pattern=r"^run-(?P<label>\d+)$", glob="sub-*/sub-*_ses-{label}.nwb")],
+            True,
+        ),
+    ],
+    ids=[
+        "empty",
+        "no-rule-any-file",
+        "no-rule-bookkeeping-only",
+        "rule-match",
+        "rule-other-session",
+        "rule-not-naming",
+    ],
+)
+def test_session_has_output(tmp_path, files, outputs, expected):
+    for relative in files:
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_text("x")
+
+    found = dispatch.session_has_output(tmp_path, session_id="ses-1", outputs=outputs)
+
+    assert found is expected

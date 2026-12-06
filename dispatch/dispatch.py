@@ -95,6 +95,7 @@ from commands import run
 from registry import DEFAULT_UPLOAD_VALIDATION, Project, load_registry
 from remote import (
     DANDI_API_KEY_ENV_VAR,
+    OutputRule,
     RemoteAsset,
     RemoteSession,
     discover_remote_sessions,
@@ -243,6 +244,21 @@ def has_output(standardized_dir: Path, /) -> bool:
     found = standardized_dir.is_dir() and any(
         not entry.name.startswith(".") and entry.name != "dandiset.yaml" for entry in standardized_dir.iterdir()
     )
+    return found
+
+
+def session_has_output(standardized_dir: Path, /, *, session_id: str, outputs: list[OutputRule]) -> bool:
+    """Whether *standardized_dir* holds output of *session_id*: a file matching one of the ``outputs`` rules
+    naming the session, or, when no rule names it, anything ``dandi upload`` would send."""
+    globs = [pattern for pattern in (rule.output_glob(session_id) for rule in outputs) if pattern is not None]
+    if not globs:
+        return has_output(standardized_dir)
+    paths = (
+        path.relative_to(standardized_dir).as_posix()
+        for path in (standardized_dir.rglob("*") if standardized_dir.is_dir() else [])
+        if path.is_file()
+    )
+    found = any(match_glob(pattern=pattern, path=path) for path in paths for pattern in globs)
     return found
 
 
@@ -1041,7 +1057,8 @@ def convert_session(
     caller to upload.
 
     Returns None once converted, or ``(kind, reason)`` for a session left pending or failed. An unexplained
-    conversion failure raises, as a broken converter would fail every session alike.
+    conversion failure raises, as a broken converter would fail every session alike. A conversion that exits
+    0 without writing the session's output (``session_has_output``) has failed that session.
     """
     session_id = session.session_id
     if not dry_run:
@@ -1091,6 +1108,11 @@ def convert_session(
             dry_run=dry_run,
             downloaded=session.download_paths,
         )
+        if not dry_run and not any(session_id in unconverted[kind] for kind in ("pending", "failed")):
+            if not session_has_output(standardized_dir, session_id=session_id, outputs=session_spec.outputs):
+                reason = "the conversion exited 0 but wrote no output for this session"
+                log.error("[%s] %s: %s", project.key, session_id, reason)
+                unconverted["failed"][session_id] = reason
         for kind in ("pending", "failed"):
             if session_id in unconverted[kind]:
                 reason = unconverted[kind][session_id]

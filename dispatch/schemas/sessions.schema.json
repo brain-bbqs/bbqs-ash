@@ -87,7 +87,7 @@
               }
             }
           },
-          "description": "Rules recognizing a session whose outputs the standardized dandiset already publishes. Used only to rebuild a project's manifest when none exists."
+          "description": "Rules recognizing a session whose outputs the standardized dandiset already publishes. Used to rebuild a project's manifest when none exists, and to check that a lazy run's conversion wrote the session's output."
         },
         "seed": {
           "type": "array",
