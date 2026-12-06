@@ -17,6 +17,23 @@ project:
   timezone: America/New_York  # PROVISIONAL Q6: confirm the acquisition timezone.
   default_task: unknown  # PROVISIONAL Q4: used when no task folder is present.
 
+cameras:
+  # PROVISIONAL Q9: the camera number in recording-camera<N> comes from the
+  # device serial. Motive's filename numbers changed between sessions and repeat
+  # within 20261105 (two Camera_5 files). Cameras 1-6 follow the 20260623
+  # filenames, which match the numbering inside the lab's 20261105 NWB. Camera 7
+  # is the overhead camera first used on 20261105. A serial missing here falls
+  # back to its filename number, and two videos landing on one label fail the
+  # session instead of overwriting each other.
+  serial_numbers:
+    M122969: 1
+    M122963: 2
+    M122856: 3
+    M122877: 4
+    M122968: 5
+    M122964: 6
+    M128567: 7
+
 bids:
   version: 1.10.0
   bep047_example_commit: ef0a1be0f314af89c6740622e17f3c94ec3a4b84

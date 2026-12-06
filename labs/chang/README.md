@@ -24,6 +24,12 @@ Sessions may initially contain AVIs, behavioral JSON, or both. Cohort and
 session identities do not depend on which modality arrived first. A later run
 adds missing videos and rebuilds events from the currently available JSON.
 
+The 2026-12 upload (`20261105_Mele_Mew`) added a seventh, overhead camera,
+`Take_` filenames whose camera numbers repeat, and a lab-built NWB file with
+SAM masks, 3D centre of mass and camera calibration. Videos are numbered by
+device serial (Q9). The NWB file is reported, not converted, until the requester
+decides where it belongs (Q8).
+
 The individual metadata requested for provenance is written under
 `sourcedata/raw/participants.tsv`. The BIDS `participants.tsv` contains one
 `sub-cohort<id>` row per dyad and a comma-separated `participant_ids` column
@@ -63,10 +69,12 @@ python3 labs/chang/code/convert_raw_to_bids.py \
 
 ## Tests
 
-The AI-generated integration test converts committed video-only and JSON-only
-sessions, compares the complete result with the golden output, adds the missing
-modality to both inputs, and confirms that a second run enriches the existing
-sessions.
+The AI-generated integration test converts committed video-only, JSON-only
+and 2026-12-layout sessions, compares the complete result with the golden
+output, adds the missing modality to both inputs, and confirms that a second run
+enriches the existing sessions. Further tests cover the failure exits, pending
+sessions, colliding camera numbers, and one-session runs over a seeded
+`sessions.tsv`.
 
 ```bash
 python3 -m pytest labs/chang/tests -q

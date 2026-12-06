@@ -17,13 +17,17 @@ dataset added by bids-standard/bids-examples PR 523 at commit
 | `YYYYMMDD_<animal1>_<animal2>/` | `sub-cohort<id>/ses-YYYYMMDD/` |
 | `01_-_Self_Reward/` | `task-selfreward` |
 | root-level session directory | `task-unknown` (`PROVISIONAL`, Q4) |
-| `*Camera_<number>_<serial>.avi` | unchanged `_recording-camera<number>_video.avi` plus measured JSON sidecar |
+| `*Camera_<number>_<serial>.avi` (`<A>_<B>_...` or `Take_...` prefix) | unchanged `_recording-camera<N>_video.avi` plus measured JSON sidecar. `N` comes from the serial in `config.yaml` `cameras.serial_numbers`, else from the filename (`PROVISIONAL`, Q9) |
 | `*_TrialRecord_*.json` | `trial_record` rows in the common `_events.tsv` |
 | `*_bhv_data_*.json` | `behavior_event` rows with unmodified numeric codes |
 | `*_lever_reading_*.json` | `lever_sample` rows with sensor values |
 | `*_session_info_*.json` | trial metadata merged into trial rows and the events sidecar |
 | `*_supp_data_*.json` | manual reward rows plus acquisition-system metadata in the sidecar |
+| `sub-*_ses-*_behavior_image.nwb` (lab-built tracking, masks, calibration) | not converted. Reported as `UNCONVERTED` pending the requester's decision (Q8) |
 | calibration files, `.transfer/`, `.DS_Store` | reported and ignored |
+
+Two videos landing on the same `recording-camera<N>` fail their session rather
+than overwrite each other.
 
 Trial-relative event and lever clocks are normalized to session time by adding
 the cumulative terminal time of preceding trials. `source_time` and
@@ -37,7 +41,8 @@ future codebook can add labels without losing provenance.
 sourcedata/raw/
 ├── SubjectRecord.csv
 ├── YYYYMMDD_AnimalA_AnimalB/                  # may contain AVIs only
-│   └── ...-Camera_1_SERIAL.avi
+│   ├── ...-Camera_1_SERIAL.avi                # or Take_<date>_<time>-Camera_N_SERIAL.avi
+│   └── sub-dyad1_ses-<datetime>_behavior_image.nwb   # since 2026-12, unconverted (Q8)
 └── 01_-_Self_Reward/
     └── YYYYMMDD_AnimalA_AnimalB/              # may contain JSON only
         ├── *_TrialRecord_*.json
@@ -88,5 +93,12 @@ python3 labs/chang/code/convert_raw_to_bids.py \
 ```
 
 Use `--overwrite` to replace existing media after a corrected source upload.
+`--results <file>` writes the session folders left unconverted as
+`{"pending": {...}, "failed": {...}}`, which dispatch reads. A folder with no
+video or recognized JSON yet is pending. A folder matching no cohort, or whose
+videos collide, has failed. The command exits 1 when any session failed or
+nothing was converted.
 Without it, existing media are skipped, newly available media are copied, and
-events are refreshed. FFmpeg's `ffprobe` must be on `PATH`.
+events are refreshed. A run over a single session folder merges its row into an
+existing `sub-<cohort>_sessions.tsv`, which dispatch seeds from the standardized
+dandiset. FFmpeg's `ffprobe` must be on `PATH`.

@@ -6,7 +6,20 @@
         "sourcedata/raw/20*_*_*",
         "sourcedata/raw/*/20*_*_*"
       ],
-      "exclude": []
+      "exclude": [],
+      "context": [
+        "/sourcedata/raw/SubjectRecord.csv",
+        "/sourcedata/raw/participants.tsv"
+      ],
+      "outputs": [
+        {
+          "pattern": "^(?P<date>\\d{8})_",
+          "glob": "sourcedata/rawbids/sub-*/ses-{date}/beh/sub-*_ses-{date}_task-*"
+        }
+      ],
+      "seed": [
+        "sourcedata/rawbids/sub-*/sub-*_sessions.tsv"
+      ]
     },
     "kemere": {
       "include": [

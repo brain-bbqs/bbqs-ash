@@ -1,0 +1,19 @@
+{
+  "RecordingDuration": 0.2,
+  "VideoCodec": "mjpeg",
+  "VideoFrameRate": 10.0,
+  "VideoFrameCount": 2,
+  "ImageWidth": 64,
+  "ImageHeight": 48,
+  "ImagePixelFormat": "yuvj444p",
+  "ImageBitDepth": 8,
+  "AcquisitionTime": "2026-11-05T11:11:11-05:00",
+  "DeviceSerialNumber": "M128567",
+  "RecordedParticipants": [
+    "Mele",
+    "Mew"
+  ],
+  "TaskName": "unknown",
+  "DeviceManufacturer": "PROVISIONAL Q6: unknown",
+  "SourceFile": "Take_2026-11-05_11.11.11_AM-Camera_4_M128567.avi"
+}
