@@ -95,6 +95,8 @@ class Runner:
             results = {"pending": {}, "failed": {}}
             for session in sessions:
                 kind = self.results.get(session)
+                if kind == "silent":
+                    continue  # exits 0 having written nothing, as Chang's converter once did
                 if kind:
                     results[kind][session] = f"{kind} reason"
                 else:
@@ -191,9 +193,9 @@ def test_limit_converts_only_the_newest_sessions(setup):
 
 def test_a_fresh_runner_skips_sessions_the_standardized_dandiset_already_publishes(setup):
     run, runner, tracking, _, archive = setup
-    archive["000002"] = [asset("sub-old/sub-old_ses-old.nwb")]
+    archive["000002"] = [asset("sub-ses-old.nwb")]
     spec = SessionSpec(
-        include=["raw/*"], outputs=[OutputRule(pattern=r"^ses-(?P<label>\w+)$", glob="sub-*/sub-*_ses-{label}.nwb")]
+        include=["raw/*"], outputs=[OutputRule(pattern=r"^ses-(?P<label>\w+)$", glob="sub-ses-{label}.nwb")]
     )
 
     run(spec=spec)
@@ -268,6 +270,36 @@ def test_a_failed_session_fails_the_project_after_the_rest_convert(setup):
     assert runner.events == []
 
 
+def test_a_conversion_that_exits_0_without_output_fails_the_session(setup):
+    run, runner, tracking, _, _ = setup
+    runner.results["ses-new"] = "silent"
+
+    with pytest.raises(dispatch.ConversionIncomplete, match="ses-new: the conversion exited 0 but wrote no output"):
+        run()
+
+    state = tracking.load_state("test-lab")
+    assert set(state.converted_sessions) == {"ses-old"}
+    assert state.unconverted["ses-new"]["kind"] == "failed"
+    assert ("upload", ("sub-ses-old.nwb",)) in runner.events
+
+
+def test_output_left_by_an_earlier_session_does_not_count_for_a_silent_one(setup):
+    run, runner, tracking, _, archive = setup
+    runner.results["ses-new"] = "silent"
+    runner.fail_uploads = 3  # ses-old's output stays on disk, pending
+    spec = SessionSpec(
+        include=["raw/*"], outputs=[OutputRule(pattern=r"^ses-(?P<label>\w+)$", glob="sub-ses-{label}.nwb")]
+    )
+    archive["000001"][1] = asset("raw/ses-new/a.bin", modified="2025-01-01T00:00:00Z")  # converted after ses-old
+
+    with pytest.raises(dispatch.ConversionIncomplete, match="ses-new"):
+        run(spec=spec)
+
+    state = tracking.load_state("test-lab")
+    assert set(state.unconverted) == {"ses-new"}
+    assert set(state.converted_sessions) == {"ses-old"}
+
+
 def test_an_unexplained_conversion_failure_stops_the_project(setup, monkeypatch):
     run, runner, tracking, tmp_path, _ = setup
 
@@ -304,9 +336,9 @@ def test_a_conversion_code_change_reconverts_each_session_with_overwrite(setup):
 
 def test_a_failed_upload_keeps_the_output_and_is_retried_first(setup):
     run, runner, tracking, tmp_path, _ = setup
-    runner.fail_uploads = 1
+    runner.fail_uploads = dispatch.DEFAULT_UPLOAD_ATTEMPTS
 
-    with pytest.raises(dispatch.subprocess.CalledProcessError):
+    with pytest.raises(dispatch.UploadFailed):
         run(max_sessions=1)
     assert files_under(tmp_path / "standardized" / "000002") == ["sub-ses-new.nwb"]
     assert tracking.load_state("test-lab").upload_pending is True
@@ -375,3 +407,196 @@ def test_a_project_converting_in_place_is_refused(setup):
     with pytest.raises(ValueError, match="distinct"):
         run(project=make_project(standardized_dandiset_id="000001"))
     assert runner.events == []
+
+
+def uploads(runner: Runner, /) -> list[tuple]:
+    found = [event for event in runner.events if event[0] == "upload"]
+    return found
+
+
+@pytest.mark.parametrize(
+    ("failures", "expected_uploads", "expected_waits"),
+    [(0, 1, []), (1, 2, [60.0]), (2, 3, [60.0, 300.0])],
+)
+def test_a_failing_upload_is_retried_with_backoff(setup, waits, failures, expected_uploads, expected_waits):
+    run, runner, tracking, _, _ = setup
+    runner.fail_uploads = failures
+
+    run(max_sessions=1)
+
+    assert len(uploads(runner)) == expected_uploads
+    assert waits == expected_waits
+    assert tracking.load_state("test-lab").upload_pending is False
+
+
+def test_each_upload_attempt_is_its_own_record(setup, monkeypatch):
+    run, runner, tracking, _, _ = setup
+    runner.fail_uploads = 2
+    commands = []
+
+    def recording(cmd, **kwargs):
+        commands.append(list(cmd))
+        return runner(cmd, **kwargs)
+
+    monkeypatch.setattr(dispatch.subprocess, "run", recording)
+
+    run(max_sessions=1)
+
+    records = sorted(
+        path for path in (tracking.root / "records" / "test-lab").iterdir() if "-upload-attempt-" in path.name
+    )
+    actual_steps = [path.name.split("-", 1)[1] for path in records]
+    assert actual_steps == ["upload-attempt-1", "upload-attempt-2", "upload-attempt-3"]
+    actual_attempts = [json.loads((path / "context.json").read_text())["attempt"] for path in records]
+    assert actual_attempts == [1, 2, 3]
+    relative = [str(path.relative_to(tracking.root)) for path in records]
+    runs = [cmd[cmd.index("--output") + 1] for cmd in commands if cmd[:2] == ["datalad", "containers-run"]]
+    assert [output for output in runs if "-upload-" in output] == relative
+    saved_failures = [cmd[-1] for cmd in commands if cmd[:2] == ["datalad", "save"]]
+    assert saved_failures == relative[:2]
+
+
+def test_retries_and_a_final_failure_are_logged_and_annotated(setup, monkeypatch, capsys, caplog):
+    run, runner, _, _, _ = setup
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    runner.fail_uploads = dispatch.DEFAULT_UPLOAD_ATTEMPTS
+
+    with pytest.raises(dispatch.UploadFailed):
+        run(max_sessions=1)
+
+    annotations = [line for line in capsys.readouterr().out.splitlines() if line.startswith("::")]
+    assert [line.split("::")[1] for line in annotations] == [
+        "warning title=test-lab",
+        "warning title=test-lab",
+        "error title=test-lab",
+    ]
+    assert "upload attempt 1/3 failed (exit 1), retrying in 1 min" in annotations[0]
+    assert "upload attempt 2/3 failed (exit 1), retrying in 5 min" in annotations[1]
+    assert "failed after 3 attempt(s)" in annotations[2]
+    assert "Last record: records/test-lab/" in annotations[2]
+    assert annotations[2].endswith("-upload-attempt-3/stderr")
+    levels = [
+        record.levelname
+        for record in caplog.records
+        if "upload" in record.getMessage() and "attempt" in record.getMessage()
+    ]
+    assert levels == ["WARNING", "WARNING", "ERROR"]
+
+
+def test_a_failed_upload_does_not_stop_the_later_sessions(setup, tmp_path):
+    run, runner, tracking, _, _ = setup
+    runner.fail_uploads = dispatch.DEFAULT_UPLOAD_ATTEMPTS
+
+    run()
+
+    assert [event[2] for event in runner.events if event[0] == "download"] == ["raw/ses-new/", "raw/ses-old/"]
+    assert uploads(runner)[-1] == ("upload", ("sub-ses-new.nwb", "sub-ses-old.nwb"))
+    state = tracking.load_state("test-lab")
+    assert state.upload_pending is False
+    assert all(entry["uploaded"] for entry in state.converted_sessions.values())
+    assert files_under(tmp_path / "standardized") == []
+
+
+def test_an_upload_that_never_succeeds_stays_pending_and_fails_the_project(setup, tmp_path):
+    run, runner, tracking, _, _ = setup
+    runner.fail_uploads = 100
+
+    with pytest.raises(dispatch.UploadFailed, match="never succeeded"):
+        run()
+
+    assert [event[0] for event in runner.events if event[0] == "convert"] == ["convert", "convert"]
+    assert len(uploads(runner)) == 2 * dispatch.DEFAULT_UPLOAD_ATTEMPTS
+    state = tracking.load_state("test-lab")
+    assert state.upload_pending is True
+    assert not any(entry["uploaded"] for entry in state.converted_sessions.values())
+    assert files_under(tmp_path / "standardized" / "000002") == ["sub-ses-new.nwb", "sub-ses-old.nwb"]
+
+
+def test_pending_output_is_uploaded_once_more_at_the_end_of_the_project(setup):
+    run, runner, tracking, _, _ = setup
+    runner.fail_uploads = dispatch.DEFAULT_UPLOAD_ATTEMPTS
+    runner.results["ses-old"] = "pending"
+
+    run()
+
+    assert len(uploads(runner)) == dispatch.DEFAULT_UPLOAD_ATTEMPTS + 1
+    assert runner.kinds()[-1] == "upload"
+    assert tracking.load_state("test-lab").upload_pending is False
+
+
+def test_a_pending_upload_failing_at_the_start_does_not_block_new_sessions(setup):
+    run, runner, tracking, _, _ = setup
+    run(skip_upload=True, max_sessions=1)
+    runner.events.clear()
+    runner.fail_uploads = dispatch.DEFAULT_UPLOAD_ATTEMPTS
+
+    run()
+
+    attempts = dispatch.DEFAULT_UPLOAD_ATTEMPTS
+    assert runner.events[:attempts] == [("upload", ("sub-ses-new.nwb",))] * attempts
+    assert runner.events[attempts:] == [
+        ("download", "000001", "raw/ses-old/"),
+        ("convert", ("raw/ses-old/data.bin",), False),
+        ("upload", ("sub-ses-new.nwb", "sub-ses-old.nwb")),
+    ]
+    assert tracking.load_state("test-lab").upload_pending is False
+
+
+@pytest.mark.parametrize(
+    ("backoff_minutes", "attempt", "expected_seconds"),
+    [((1.0, 5.0, 15.0), 1, 60.0), ((1.0, 5.0, 15.0), 3, 900.0), ((1.0, 5.0, 15.0), 7, 900.0), ((), 1, 0.0)],
+)
+def test_upload_backoff_repeats_its_last_wait(backoff_minutes, attempt, expected_seconds):
+    retry = dispatch.UploadRetry(attempts=10, backoff_minutes=backoff_minutes)
+
+    actual = retry.wait_after(attempt)
+
+    assert actual == expected_seconds
+
+
+def test_attempts_and_backoff_flags_reach_the_retry_policy():
+    args = dispatch.parse_args(["--attempts", "5", "--backoff", "0.5,2"])
+
+    assert (args.attempts, args.backoff) == (5, (0.5, 2.0))
+    assert dispatch.parse_args([]).backoff == dispatch.DEFAULT_UPLOAD_BACKOFF_MINUTES
+
+
+@pytest.mark.parametrize(
+    ("files", "outputs", "expected"),
+    [
+        ([], [], False),
+        (["sub-a_ses-1.nwb"], [], True),
+        ([".ingest_state.json", "dandiset.yaml"], [], False),
+        (
+            ["sub-a/sub-a_ses-1.nwb"],
+            [OutputRule(pattern=r"^ses-(?P<label>\d+)$", glob="sub-*/sub-*_ses-{label}.nwb")],
+            True,
+        ),
+        (
+            ["sub-a/sub-a_ses-2.nwb"],
+            [OutputRule(pattern=r"^ses-(?P<label>\d+)$", glob="sub-*/sub-*_ses-{label}.nwb")],
+            False,
+        ),
+        (
+            ["sub-a/sub-a_ses-2.nwb"],
+            [OutputRule(pattern=r"^run-(?P<label>\d+)$", glob="sub-*/sub-*_ses-{label}.nwb")],
+            True,
+        ),
+    ],
+    ids=[
+        "empty",
+        "no-rule-any-file",
+        "no-rule-bookkeeping-only",
+        "rule-match",
+        "rule-other-session",
+        "rule-not-naming",
+    ],
+)
+def test_session_has_output(tmp_path, files, outputs, expected):
+    for relative in files:
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_text("x")
+
+    found = dispatch.session_has_output(tmp_path, session_id="ses-1", outputs=outputs)
+
+    assert found is expected

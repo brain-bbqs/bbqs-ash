@@ -332,7 +332,7 @@ def test_dandi_upload_runs_in_container_and_is_recorded(tmp_path, monkeypatch, t
     assert env["APPTAINERENV_DANDI_CACHE"] == "ignore"
 
     (record_dir,) = (tracking.root / "records" / "test-lab").iterdir()
-    assert record_dir.name.endswith("-upload")
+    assert record_dir.name.endswith("-upload-attempt-1")
     assert env["DUCT_OUTPUT_PREFIX"] == f"{record_dir}/"
     context = json.loads((record_dir / "context.json").read_text())
     assert context["image"] == f"docker://{DANDI_IMAGE}@sha256:abc"
@@ -381,7 +381,7 @@ def test_validation_is_recorded_only_when_it_does_not_gate_the_upload(
 
     actual_steps = [next(token for token in cmd if token in expected_steps) for cmd, _ in step_calls(calls)]
     assert actual_steps == expected_steps
-    record_steps = sorted(path.name.rsplit("-", 1)[1] for path in (tracking.root / "records" / "test-lab").iterdir())
+    record_steps = sorted(path.name.split("-")[1] for path in (tracking.root / "records" / "test-lab").iterdir())
     assert record_steps == sorted(step for step in expected_steps if step != "download")
 
 
@@ -845,7 +845,7 @@ def test_an_upload_that_never_succeeded_is_retried_next_run(tmp_path, monkeypatc
 
     def fake_upload(*args, **kwargs):
         uploads.append(args)
-        if first_upload == "fails" and len(uploads) == 1:
+        if first_upload == "fails" and len(uploads) <= dispatch.DEFAULT_UPLOAD_ATTEMPTS:
             raise dispatch.subprocess.CalledProcessError(1, ["dandi", "upload"])
 
     monkeypatch.setattr(dispatch, "dandi_upload", fake_upload)
@@ -866,7 +866,7 @@ def test_an_upload_that_never_succeeded_is_retried_next_run(tmp_path, monkeypatc
         )
 
     if first_upload == "fails":
-        with pytest.raises(dispatch.subprocess.CalledProcessError):
+        with pytest.raises(dispatch.UploadFailed):
             run(skip_upload=False)
     else:
         run(skip_upload=True)

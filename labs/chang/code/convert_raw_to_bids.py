@@ -24,6 +24,9 @@ import yaml
 VERSION = "0.1.0"
 SESSION_PATTERN = re.compile(r"^(?P<date>\d{8})_(?P<animal1>[^_]+)_(?P<animal2>[^_]+)$")
 VIDEO_PATTERN = re.compile(r"Camera_(?P<camera>\d+)_(?P<serial>[^.]+)\.avi$", re.IGNORECASE)
+UNCONVERTED_STREAMS = {
+    ".nwb": "OPEN_QUESTIONS Q8, lab-built NWB with derived tracking and camera calibration",
+}
 EVENT_COLUMNS = [
     "onset",
     "duration",
@@ -177,10 +180,14 @@ def derive_task_label(*, session_dir: Path, raw_dir: Path, default_task: str) ->
     return sanitize_label(without_ordinal) or sanitize_label(default_task) or "unknown"
 
 
-def discover_sessions(*, raw_dir: Path, cohorts: list[Cohort], default_task: str) -> tuple[list[Session], list[str]]:
+def discover_sessions(
+    *, raw_dir: Path, cohorts: list[Cohort], default_task: str
+) -> tuple[list[Session], dict[str, str]]:
+    """Sessions grouped by cohort, date and task, plus each session folder that matches no cohort."""
+
     cohort_by_members = {frozenset(cohort.participant_ids): cohort for cohort in cohorts}
     grouped_paths: dict[tuple[str, str, str], list[Path]] = defaultdict(list)
-    errors: list[str] = []
+    failures: dict[str, str] = {}
 
     for path in sorted(raw_dir.rglob("*")):
         if not path.is_dir():
@@ -191,7 +198,7 @@ def discover_sessions(*, raw_dir: Path, cohorts: list[Cohort], default_task: str
         member_ids = frozenset((match.group("animal1"), match.group("animal2")))
         cohort = cohort_by_members.get(member_ids)
         if cohort is None:
-            errors.append(f"no cohort metadata matches session {path.relative_to(raw_dir)}")
+            failures[path.name] = f"no cohort metadata matches session {path.relative_to(raw_dir)}"
             continue
         session_label = match.group("date")
         task_label = derive_task_label(session_dir=path, raw_dir=raw_dir, default_task=default_task)
@@ -207,7 +214,23 @@ def discover_sessions(*, raw_dir: Path, cohorts: list[Cohort], default_task: str
         )
         for (cohort_id, session_label, task_label), paths in sorted(grouped_paths.items())
     ]
-    return sessions, errors
+    return sessions, failures
+
+
+def recording_label(*, source: Path, index: int, serial_cameras: dict[str, int]) -> tuple[str, str]:
+    """The BIDS recording label and device serial of one video.
+
+    The camera number comes from the serial when ``config.yaml`` maps it, since the acquisition software's
+    filename numbers changed between sessions and repeat within one (Q9).
+    """
+
+    match = VIDEO_PATTERN.search(source.name)
+    if match is None:
+        return f"camera{index}", "PROVISIONAL-unknown"
+    serial = match.group("serial")
+    camera = serial_cameras.get(serial, match.group("camera"))
+    label = f"camera{sanitize_label(str(camera))}"
+    return label, serial
 
 
 def write_json(*, path: Path, data: dict[str, Any]) -> None:
@@ -232,6 +255,12 @@ def write_tsv(*, path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) 
         writer.writeheader()
         for row in rows:
             writer.writerow({field: format_cell(row.get(field)) for field in fieldnames})
+
+
+def split_listing(value: str | None, /) -> set[str]:
+    if not value or value == "n/a":
+        return set()
+    return set(value.split(","))
 
 
 def load_json(path: Path, /) -> Any:
@@ -588,12 +617,14 @@ class Converter:
         config_path: Path,
         ffprobe_bin: str = "ffprobe",
         overwrite: bool = False,
+        results_path: Path | None = None,
     ) -> None:
         self.raw_dir = raw_dir
         self.output_dir = output_dir
         self.config_path = config_path
         self.ffprobe_bin = ffprobe_bin
         self.overwrite = overwrite
+        self.results_path = results_path
         self.config = load_config(config_path)
         self.project = self.config["project"]
         self.bids_config = self.config["bids"]
@@ -602,37 +633,73 @@ class Converter:
         self.converted = 0
         self.skipped = 0
         self.ignored: list[Path] = []
+        self.pending: dict[str, str] = {}
+        self.failed: dict[str, str] = {}
+        self.serial_cameras = {
+            str(serial): int(camera)
+            for serial, camera in (self.config.get("cameras", {}).get("serial_numbers") or {}).items()
+        }
 
     def run(self) -> int:
-        if not self.raw_dir.exists():
+        if not self.raw_dir.is_dir():
             print(f"Input directory does not exist; nothing to convert: {self.raw_dir}")
+            self._write_results()
             return 0
 
         participants, cohorts, participant_source = load_participants(self.raw_dir)
-        sessions, errors = discover_sessions(
+        sessions, self.failed = discover_sessions(
             raw_dir=self.raw_dir,
             cohorts=cohorts,
             default_task=self.project["default_task"],
         )
-        if not sessions and participant_source is None:
-            print(f"No participant table or session directories found under {self.raw_dir}")
+        if not sessions and not self.failed:
+            print(f"No session directories found under {self.raw_dir}; nothing to convert")
+            self._write_results()
             return 0
-        if errors:
-            for error in errors:
-                print(f"ERROR: {error}", file=sys.stderr)
-            return 1
+        if participant_source is None:
+            print(f"ERROR: no SubjectRecord.csv or participants.tsv under {self.raw_dir}", file=sys.stderr)
 
-        self._write_dataset_files(participants=participants, cohorts=cohorts)
-        for session in tqdm.tqdm(sessions, desc="Chang sessions", unit="session"):
-            self._convert_session(session)
-        self._write_session_tables(sessions)
-        self._write_scans_tables()
+        converted_sessions: list[Session] = []
+        if sessions:
+            self._write_dataset_files(participants=participants, cohorts=cohorts)
+            for session in tqdm.tqdm(sessions, desc="Chang sessions", unit="session"):
+                folders = [path.name for path in session.source_paths]
+                try:
+                    produced = self._convert_session(session)
+                except (OSError, ValueError, json.JSONDecodeError, subprocess.CalledProcessError) as error:
+                    self.failed.update(dict.fromkeys(folders, str(error)))
+                    continue
+                if produced:
+                    converted_sessions.append(session)
+                else:
+                    files = ", ".join(path.name for path in session_files(session)) or "none"
+                    reason = f"no convertible video or behavioral JSON yet (files: {files})"
+                    self.pending.update(dict.fromkeys(folders, reason))
+            self._write_session_tables(converted_sessions)
+            self._write_scans_tables()
         self._report_ignored(participant_source=participant_source, sessions=sessions)
+        self._write_results()
+
+        for folder, reason in sorted(self.pending.items()):
+            print(f"PENDING: {folder}: {reason}")
+        for folder, reason in sorted(self.failed.items()):
+            print(f"ERROR: {folder}: {reason}", file=sys.stderr)
         print(
-            f"Discovered {len(sessions)} session/task group(s); wrote {self.converted} file(s), "
-            f"skipped {self.skipped} existing file(s), reported {len(self.ignored)} ignored file(s)."
+            f"Discovered {len(sessions)} session/task group(s); converted {len(converted_sessions)}, "
+            f"wrote {self.converted} file(s), skipped {self.skipped} existing file(s), "
+            f"reported {len(self.ignored)} ignored file(s)."
         )
+        if self.failed:
+            return 1
+        if not converted_sessions:
+            print(f"ERROR: session directories found but nothing converted under {self.raw_dir}", file=sys.stderr)
+            return 1
         return 0
+
+    def _write_results(self) -> None:
+        if self.results_path is None:
+            return
+        write_json(path=self.results_path, data={"pending": self.pending, "failed": self.failed})
 
     def _write_dataset_files(self, *, participants: dict[str, Participant], cohorts: list[Cohort]) -> None:
         dataset_description = {
@@ -726,24 +793,34 @@ class Converter:
             },
         )
 
-    def _convert_session(self, session: Session, /) -> None:
+    def _convert_session(self, session: Session, /) -> bool:
+        """Write the session's media and events, returning whether it had anything to convert."""
+
         files = session_files(session)
         videos = [path for path in files if path.suffix.lower() == ".avi"]
         json_files = [path for path in files if path.suffix.lower() == ".json"]
+        recognized_json = [path for path in json_files if classify_json(path) is not None]
         beh_dir = self.bids_dir / f"sub-{session.subject_label}" / f"ses-{session.session_label}" / "beh"
-        beh_dir.mkdir(parents=True, exist_ok=True)
 
+        labels: dict[str, tuple[Path, str]] = {}
         for index, source in enumerate(videos, start=1):
-            match = VIDEO_PATTERN.search(source.name)
-            camera = match.group("camera") if match is not None else str(index)
-            serial = match.group("serial") if match is not None else "PROVISIONAL-unknown"
-            recording_label = f"camera{sanitize_label(camera)}"
+            label, serial = recording_label(source=source, index=index, serial_cameras=self.serial_cameras)
+            if label in labels:
+                raise ValueError(
+                    f"{source.name} and {labels[label][0].name} both map to recording-{label}. "
+                    "Map their serials under cameras.serial_numbers in config.yaml"
+                )
+            labels[label] = (source, serial)
+
+        if videos or recognized_json:
+            beh_dir.mkdir(parents=True, exist_ok=True)
+        for label, (source, serial) in labels.items():
             suffix, sidecar = probe_video(
                 source=source,
                 ffprobe_bin=self.ffprobe_bin,
                 timezone_name=self.project["timezone"],
             )
-            output_name = f"{session.prefix}_recording-{recording_label}_{suffix}.avi"
+            output_name = f"{session.prefix}_recording-{label}_{suffix}.avi"
             output_media = beh_dir / output_name
             source_stat = source.stat()
             output_is_current = False
@@ -768,7 +845,6 @@ class Converter:
             )
             write_json(path=output_media.with_suffix(".json"), data=sidecar)
 
-        recognized_json = [path for path in json_files if classify_json(path) is not None]
         if recognized_json:
             events, sidecar, ignored_json = build_events(session=session, json_files=json_files)
             events_path = beh_dir / f"{session.prefix}_events.tsv"
@@ -781,6 +857,8 @@ class Converter:
 
         supported = set(videos) | set(recognized_json)
         self.ignored.extend(path for path in files if path not in supported and path not in self.ignored)
+        produced = bool(supported)
+        return produced
 
     def _write_session_tables(self, sessions: list[Session], /) -> None:
         grouped: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
@@ -802,20 +880,25 @@ class Converter:
                 entry["modalities"].add("events")
 
         for subject_label, by_session in grouped.items():
-            rows = []
-            for entry in by_session.values():
-                rows.append(
-                    {
-                        "session_id": entry["session_id"],
-                        "participant_ids": entry["participant_ids"],
-                        "tasks": ",".join(sorted(entry["tasks"])),
-                        "modalities": ",".join(sorted(entry["modalities"])),
-                    }
-                )
             subject_dir = self.bids_dir / f"sub-{subject_label}"
             stem = f"sub-{subject_label}_sessions"
+            tsv_path = subject_dir / f"{stem}.tsv"
+            # A one-session dispatch run starts from the published table (its seed), so earlier rows stay.
+            rows_by_id = {
+                row["session_id"]: row
+                for row in (read_rows(path=tsv_path, delimiter="\t") if tsv_path.exists() else [])
+            }
+            for entry in by_session.values():
+                previous = rows_by_id.get(entry["session_id"], {})
+                rows_by_id[entry["session_id"]] = {
+                    "session_id": entry["session_id"],
+                    "participant_ids": entry["participant_ids"],
+                    "tasks": ",".join(sorted(entry["tasks"] | split_listing(previous.get("tasks")))),
+                    "modalities": ",".join(sorted(entry["modalities"] | split_listing(previous.get("modalities")))),
+                }
+            rows = [rows_by_id[session_id] for session_id in sorted(rows_by_id)]
             write_tsv(
-                path=subject_dir / f"{stem}.tsv",
+                path=tsv_path,
                 fieldnames=["session_id", "participant_ids", "tasks", "modalities"],
                 rows=rows,
             )
@@ -873,7 +956,11 @@ class Converter:
         unique = sorted(set(self.ignored))
         self.ignored = unique
         for path in unique:
-            print(f"IGNORED: {path.relative_to(self.raw_dir)}")
+            question = UNCONVERTED_STREAMS.get(path.suffix.lower())
+            if question is None:
+                print(f"IGNORED: {path.relative_to(self.raw_dir)}")
+            else:
+                print(f"UNCONVERTED ({question}): {path.relative_to(self.raw_dir)}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -883,6 +970,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, required=True, help="Project YAML configuration.")
     parser.add_argument("--ffprobe", default="ffprobe", help="ffprobe executable.")
     parser.add_argument("--overwrite", action="store_true", help="Replace existing media outputs.")
+    parser.add_argument(
+        "--results", type=Path, default=None, help="Write the session folders left unconverted to this JSON file."
+    )
     return parser
 
 
@@ -894,6 +984,7 @@ def main(argv: list[str] | None = None, /) -> int:
         config_path=args.config,
         ffprobe_bin=args.ffprobe,
         overwrite=args.overwrite,
+        results_path=args.results,
     )
     try:
         return converter.run()
