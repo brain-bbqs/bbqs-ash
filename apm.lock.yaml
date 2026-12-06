@@ -6,7 +6,7 @@ manifest_targets:
 dependencies:
 - repo_url: _local/lab-conversion-plan
   name: lab-conversion-plan
-  version: 0.3.0
+  version: 0.4.0
   package_type: hybrid
   deployed_files:
   - .agents/skills/lab-conversion-plan
@@ -19,14 +19,14 @@ dependencies:
   - .claude/skills/lab-conversion-plan/references/standards.md
   deployed_file_hashes:
     .agents/skills/lab-conversion-plan/SKILL.md: sha256:d4ed0255fd03c946e992ca44cfbb65663fc6a951d27b94f58b0cf355ce0b4d67
-    .agents/skills/lab-conversion-plan/apm.yml: sha256:ac994eadf552203df502cc3d624de0d853567ab4c5b4e7eda2953aeabc54632a
-    .agents/skills/lab-conversion-plan/references/standards.md: sha256:178c5a7b6cb56df74a40c1cd568b36577c781912c40667a3b31d4a22b0410284
+    .agents/skills/lab-conversion-plan/apm.yml: sha256:81b7a947e4d9621d2da89526fa5bd58000ce8e6d228ac04120fe4358e0a8c658
+    .agents/skills/lab-conversion-plan/references/standards.md: sha256:66cdc87fe8cee8ddf2985025b369c5ceb63b076d993b61274d9c71624a57d331
     .claude/skills/lab-conversion-plan/SKILL.md: sha256:d4ed0255fd03c946e992ca44cfbb65663fc6a951d27b94f58b0cf355ce0b4d67
-    .claude/skills/lab-conversion-plan/apm.yml: sha256:ac994eadf552203df502cc3d624de0d853567ab4c5b4e7eda2953aeabc54632a
-    .claude/skills/lab-conversion-plan/references/standards.md: sha256:178c5a7b6cb56df74a40c1cd568b36577c781912c40667a3b31d4a22b0410284
+    .claude/skills/lab-conversion-plan/apm.yml: sha256:81b7a947e4d9621d2da89526fa5bd58000ce8e6d228ac04120fe4358e0a8c658
+    .claude/skills/lab-conversion-plan/references/standards.md: sha256:66cdc87fe8cee8ddf2985025b369c5ceb63b076d993b61274d9c71624a57d331
   source: local
   local_path: ./skills/lab-conversion-plan
-  content_hash: sha256:e4dc54635073c161eb86f5aeb162d35b9d230449895dfe6971d668f6375a33a5
+  content_hash: sha256:fa70cc281e5f1eb395a3d20a4e4745883200726802e4b67fbb7bf529373556b5
   declared_license: MIT
 - repo_url: _local/lab-intake
   name: lab-intake
@@ -298,7 +298,7 @@ deployments:
   owners:
   - ./skills/lab-conversion-plan
   active_owner: ./skills/lab-conversion-plan
-  content_hash: sha256:ac994eadf552203df502cc3d624de0d853567ab4c5b4e7eda2953aeabc54632a
+  content_hash: sha256:81b7a947e4d9621d2da89526fa5bd58000ce8e6d228ac04120fe4358e0a8c658
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/lab-conversion-plan/references/standards.md
@@ -307,7 +307,7 @@ deployments:
   owners:
   - ./skills/lab-conversion-plan
   active_owner: ./skills/lab-conversion-plan
-  content_hash: sha256:178c5a7b6cb56df74a40c1cd568b36577c781912c40667a3b31d4a22b0410284
+  content_hash: sha256:66cdc87fe8cee8ddf2985025b369c5ceb63b076d993b61274d9c71624a57d331
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/lab-intake
@@ -757,7 +757,7 @@ deployments:
   owners:
   - ./skills/lab-conversion-plan
   active_owner: ./skills/lab-conversion-plan
-  content_hash: sha256:ac994eadf552203df502cc3d624de0d853567ab4c5b4e7eda2953aeabc54632a
+  content_hash: sha256:81b7a947e4d9621d2da89526fa5bd58000ce8e6d228ac04120fe4358e0a8c658
 - kind: project-relative
   target: claude
   value: .claude/skills/lab-conversion-plan/references/standards.md
@@ -766,7 +766,7 @@ deployments:
   owners:
   - ./skills/lab-conversion-plan
   active_owner: ./skills/lab-conversion-plan
-  content_hash: sha256:178c5a7b6cb56df74a40c1cd568b36577c781912c40667a3b31d4a22b0410284
+  content_hash: sha256:66cdc87fe8cee8ddf2985025b369c5ceb63b076d993b61274d9c71624a57d331
 - kind: project-relative
   target: claude
   value: .claude/skills/lab-intake
