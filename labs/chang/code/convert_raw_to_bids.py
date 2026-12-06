@@ -642,8 +642,9 @@ class Converter:
 
     def run(self) -> int:
         if not self.raw_dir.is_dir():
-            print(f"ERROR: input directory does not exist: {self.raw_dir}", file=sys.stderr)
-            return 1
+            print(f"Input directory does not exist; nothing to convert: {self.raw_dir}")
+            self._write_results()
+            return 0
 
         participants, cohorts, participant_source = load_participants(self.raw_dir)
         sessions, self.failed = discover_sessions(
@@ -651,7 +652,11 @@ class Converter:
             cohorts=cohorts,
             default_task=self.project["default_task"],
         )
-        if participant_source is None and self.failed:
+        if not sessions and not self.failed:
+            print(f"No session directories found under {self.raw_dir}; nothing to convert")
+            self._write_results()
+            return 0
+        if participant_source is None:
             print(f"ERROR: no SubjectRecord.csv or participants.tsv under {self.raw_dir}", file=sys.stderr)
 
         converted_sessions: list[Session] = []
@@ -687,7 +692,7 @@ class Converter:
         if self.failed:
             return 1
         if not converted_sessions:
-            print(f"ERROR: nothing converted under {self.raw_dir}", file=sys.stderr)
+            print(f"ERROR: session directories found but nothing converted under {self.raw_dir}", file=sys.stderr)
             return 1
         return 0
 

@@ -97,7 +97,8 @@ Use `--overwrite` to replace existing media after a corrected source upload.
 `{"pending": {...}, "failed": {...}}`, which dispatch reads. A folder with no
 video or recognized JSON yet is pending. A folder matching no cohort, or whose
 videos collide, has failed. The command exits 1 when any session failed or
-nothing was converted.
+session folders were found but none converted. An input with no session folders
+exits 0.
 Without it, existing media are skipped, newly available media are copied, and
 events are refreshed. A run over a single session folder merges its row into an
 existing `sub-<cohort>_sessions.tsv`, which dispatch seeds from the standardized

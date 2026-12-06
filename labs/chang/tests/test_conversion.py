@@ -111,15 +111,18 @@ def test_a_session_with_nothing_convertible_yet_is_pending(tmp_path: Path) -> No
     assert not list((tmp_path / "out").rglob("ses-20261105"))
 
 
-@pytest.mark.parametrize("missing", ["input", "everything"])
-def test_an_empty_or_missing_input_fails(tmp_path: Path, missing: str) -> None:
+@pytest.mark.parametrize("contents", ["missing", "empty", "subjects-only"])
+def test_an_input_without_session_folders_succeeds_with_nothing_written(tmp_path: Path, contents: str) -> None:
     raw_dir = tmp_path / "raw"
-    if missing == "everything":
+    if contents != "missing":
         raw_dir.mkdir()
+    if contents == "subjects-only":
+        shutil.copy2(EXAMPLE_RAW / "SubjectRecord.csv", raw_dir / "SubjectRecord.csv")
 
     exit_code = conversion.Converter(raw_dir=raw_dir, output_dir=tmp_path / "out", config_path=CONFIG).run()
 
-    assert exit_code == 1
+    assert exit_code == 0
+    assert not (tmp_path / "out").exists()
 
 
 def test_repeated_camera_numbers_without_a_serial_map_fail_the_session(tmp_path: Path) -> None:
