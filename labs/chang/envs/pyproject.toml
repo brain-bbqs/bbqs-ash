@@ -5,15 +5,19 @@
 [project]
 name = "chang-u01da063534-ingest"
 version = "0.1.0"
-description = "Convert Chang-lab dyadic video and events into BIDS BEP047."
+description = "Convert Chang-lab dyadic video and events into BIDS BEP047, with the lab's NWB as a derivative."
 requires-python = ">=3.10"
 dependencies = [
+  "h5py",
+  "numpy",
   "pyyaml",
   "tqdm",
 ]
 
 [project.optional-dependencies]
 test = [
+  "nwbinspector",
+  "pynwb",
   "pytest>=7",
 ]
 

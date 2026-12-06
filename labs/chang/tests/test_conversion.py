@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import shutil
 import sys
 from pathlib import Path
 
+import h5py
+import nwbinspector
+import pynwb
 import pytest
 import yaml
 
@@ -14,10 +18,16 @@ TESTS = Path(__file__).resolve().parent
 LAB = TESTS.parent
 EXAMPLE_RAW = TESTS / "example_raw"
 EXPECTED_OUTPUT = TESTS / "expected_output"
+EXPECTED_NWB = TESTS / "expected_nwb.json"
+LAB_NWB = EXAMPLE_RAW / "20261105_Mele_Mew" / "sub-dyad1_ses-20261105T111111_behavior_image.nwb"
+STANDARDIZED_NWB = Path(
+    "derivatives/pipeline-samcom/sub-cohort1/ses-20261105/sub-cohort1_ses-20261105_behavior+image.nwb"
+)
 CONFIG = LAB / "code" / "config.yaml"
 sys.path.insert(0, str(LAB / "code"))
 
 import convert_raw_to_bids as conversion  # noqa: E402
+from nwb_summary import summarize_output_tree  # noqa: E402
 
 pytestmark = pytest.mark.ai_generated
 
@@ -27,9 +37,10 @@ def relative_files(root: Path, /) -> set[str]:
 
 
 def assert_matches_golden(*, produced: Path, expected: Path) -> None:
-    produced_files = relative_files(produced)
+    produced_files = {name for name in relative_files(produced) if not name.endswith(".nwb")}
     expected_files = relative_files(expected)
     assert produced_files == expected_files
+    assert summarize_output_tree(produced)["nwb"] == json.loads(EXPECTED_NWB.read_text())
     for relative in sorted(expected_files):
         actual_path = produced / relative
         expected_path = expected / relative
@@ -151,3 +162,115 @@ def test_a_one_session_run_keeps_the_seeded_session_rows(tmp_path: Path) -> None
 
     assert exit_code == 0
     assert (output_dir / sessions_tsv).read_text() == (EXPECTED_OUTPUT / sessions_tsv).read_text()
+
+
+def hdf5_paths(path: Path, /) -> set[str]:
+    with h5py.File(path, "r") as file:
+        names: list[str] = []
+        file.visit(names.append)
+    return set(names)
+
+
+@pytest.fixture(scope="module")
+def standardized_tree(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    output_dir = tmp_path_factory.mktemp("standardized")
+    assert conversion.Converter(raw_dir=EXAMPLE_RAW, output_dir=output_dir, config_path=CONFIG).run() == 0
+    return output_dir
+
+
+def test_the_standardized_lab_nwb_keeps_every_lab_object(standardized_tree: Path) -> None:
+    missing = hdf5_paths(LAB_NWB) - hdf5_paths(standardized_tree / STANDARDIZED_NWB)
+
+    assert missing == set()
+
+
+def test_the_standardized_lab_nwb_passes_schema_and_dandi_inspection(standardized_tree: Path) -> None:
+    path = standardized_tree / STANDARDIZED_NWB
+    schema_errors = pynwb.validate(path=path)
+    blocking = [
+        message
+        for message in nwbinspector.inspect_nwbfile(
+            nwbfile_path=path, config=nwbinspector.load_config(filepath_or_keyword="dandi")
+        )
+        if message.importance in (nwbinspector.Importance.CRITICAL, nwbinspector.Importance.BEST_PRACTICE_VIOLATION)
+    ]
+
+    assert list(schema_errors) == []
+    assert blocking == []
+
+
+def test_the_standardized_lab_nwb_links_videos_that_exist(standardized_tree: Path) -> None:
+    path = standardized_tree / STANDARDIZED_NWB
+    with h5py.File(path, "r") as nwb:
+        links = [
+            name.decode()
+            for group in nwb["acquisition"].values()
+            if "external_file" in group
+            for name in group["external_file"][()]
+        ]
+
+    assert len(links) == 3
+    assert all((path.parent / link).resolve().is_file() for link in links)
+    assert all(not Path(link).is_absolute() for link in links)
+
+
+def test_a_lab_nwb_linking_a_missing_video_is_reported_not_written(tmp_path: Path) -> None:
+    raw_dir = one_session_raw(tmp_path=tmp_path, session="20261105_Mele_Mew", with_subjects=True)
+    next((raw_dir / "20261105_Mele_Mew").glob("*_M128567.avi")).unlink()
+    output_dir = tmp_path / "out"
+    converter = conversion.Converter(raw_dir=raw_dir, output_dir=output_dir, config_path=CONFIG)
+
+    exit_code = converter.run()
+
+    assert exit_code == 0
+    assert not (output_dir / STANDARDIZED_NWB).exists()
+    assert "Take_2026-11-05_11.11.11_AM-Camera_4_M128567.avi" in "".join(converter.unconverted.values())
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        (datetime.date(2019, 5, 1), datetime.date(2026, 11, 5), "P7Y6M4D"),
+        (datetime.date(2023, 6, 23), datetime.date(2026, 11, 5), "P3Y4M13D"),
+        (datetime.date(2026, 11, 5), datetime.date(2026, 11, 5), "P0D"),
+    ],
+)
+def test_iso_duration(start: datetime.date, end: datetime.date, expected: str) -> None:
+    assert conversion.iso_duration(start=start, end=end) == expected
+
+
+@pytest.mark.parametrize(
+    ("birth_dates", "expected"),
+    [
+        ([datetime.date(2019, 5, 1), datetime.date(2023, 6, 23)], "P3Y4M13D/P7Y6M4D"),
+        ([datetime.date(2019, 5, 1), datetime.date(2019, 5, 1)], "P7Y6M4D"),
+    ],
+)
+def test_age_range(birth_dates: list[datetime.date], expected: str) -> None:
+    assert conversion.age_range(birth_dates=birth_dates, on=datetime.date(2026, 11, 5)) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("Taylor Wise", "Wise, Taylor"), ("Wise, Taylor", "Wise, Taylor"), ("Taylor", "Taylor")],
+)
+def test_experimenter_name(name: str, expected: str) -> None:
+    assert conversion.experimenter_name(name) == expected
+
+
+@pytest.mark.parametrize(
+    ("acquisition_times", "expected"),
+    [
+        (
+            {"camera1": "2026-11-05T11:11:11-05:00", "camera2": "2026-11-05T11:11:11-05:00"},
+            {"camera1": 0.0, "camera2": 0.0},
+        ),
+        (
+            {"camera1": "2026-11-05T11:11:11-05:00", "camera2": "2026-11-05T11:11:13-05:00"},
+            {"camera1": 0.0, "camera2": 2.0},
+        ),
+        ({"camera1": "n/a"}, {"camera1": 0.0}),
+    ],
+)
+def test_video_start_times(acquisition_times: dict[str, str], expected: dict[str, float]) -> None:
+    assert conversion.video_start_times(acquisition_times) == expected

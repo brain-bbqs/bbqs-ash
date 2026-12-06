@@ -13,7 +13,7 @@
   "GeneratedBy": [
     {
       "Name": "convert_raw_to_bids.py",
-      "Version": "0.1.0",
+      "Version": "0.2.0",
       "Description": "Converts partial dyadic video and behavioral-event sessions to BIDS BEP047."
     }
   ],

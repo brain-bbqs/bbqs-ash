@@ -1,0 +1,7 @@
+# Toward comprehensive models of naturalistic cooperation and competition in primates
+
+BIDS study dataset of dyadic marmoset sessions.
+
+- sourcedata/rawbids/ holds the BEP047 videos and behavioral events, with one subject per cohort.
+- sourcedata/raw/participants.tsv lists the individual animals.
+- derivatives/pipeline-samcom/ holds the lab-built NWB files, where the lab supplied them, with camera calibration, SAM mask tracks and the centre of mass of both animals.
