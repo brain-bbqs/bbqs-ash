@@ -1,0 +1,29 @@
+{
+  "Name": "Toward comprehensive models of naturalistic cooperation and competition in primates: SAM masks and centre of mass",
+  "BIDSVersion": "1.10.0",
+  "DatasetType": "derivative",
+  "Authors": [
+    "Steve Chang",
+    "Taylor Wise",
+    "Jeffrey Walker"
+  ],
+  "GeneratedBy": [
+    {
+      "Name": "build_session_nwb.py",
+      "Description": "Lab-built NWB from tools/yale_sessions (Saxena lab): SAM3 mask tracks per camera and the centre of mass triangulated from their centroids."
+    },
+    {
+      "Name": "convert_raw_to_bids.py",
+      "Version": "0.2.0",
+      "CodeURL": "https://github.com/brain-bbqs/bbqs-ash/tree/main/labs/chang"
+    }
+  ],
+  "SourceDatasets": [
+    {
+      "URL": "../../sourcedata/rawbids/"
+    }
+  ],
+  "DatasetLinks": {
+    "rawbids": "../../sourcedata/rawbids"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "Name": "Toward comprehensive models of naturalistic cooperation and competition in primates",
+  "BIDSVersion": "1.10.0",
+  "DatasetType": "study",
+  "Authors": [
+    "Steve Chang",
+    "Taylor Wise",
+    "Jeffrey Walker"
+  ],
+  "Funding": [
+    "U01DA063534"
+  ],
+  "GeneratedBy": [
+    {
+      "Name": "convert_raw_to_bids.py",
+      "Version": "0.2.0",
+      "CodeURL": "https://github.com/brain-bbqs/bbqs-ash/tree/main/labs/chang"
+    }
+  ]
+}

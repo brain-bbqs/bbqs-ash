@@ -14,6 +14,9 @@
     "Mew"
   ],
   "TaskName": "unknown",
-  "DeviceManufacturer": "PROVISIONAL Q6: unknown",
-  "SourceFile": "Take_2026-11-05_11.11.11_AM-Camera_5_M122963.avi"
+  "DeviceManufacturer": "PROVISIONAL Q6: OptiTrack",
+  "SourceFile": "Take_2026-11-05_11.11.11_AM-Camera_5_M122963.avi",
+  "StartTime": 0.0,
+  "StartTimeSource": "Seconds from the earliest AcquisitionTime among this run's videos, all read from the acquisition software's filename timestamps. Videos of one take share it and start at 0.",
+  "ManufacturersModelName": "PROVISIONAL Q6: PrimeX 13"
 }

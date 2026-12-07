@@ -1,0 +1,9 @@
+# SAM masks and centre of mass
+
+Lab-built NWB files holding camera calibration, SAM mask tracks and the triangulated 3D centre of mass of both animals, with low-resolution video previews and links to the raw videos in sourcedata/rawbids.
+
+Each NWB file is the lab's own file with every group kept. The converter fills in subject, session and device metadata and points its external video links at the raw BIDS dataset. Each JSON sidecar lists the fields it changed and their original values.
+
+The SubjectsTable rows obj0 and obj1 are the lab's provisional SAM object identities. They are not mapped to Mele or Mew until the lab reads lever 1 in the video (Q10).
+
+NWB files and their sidecars are not BIDS files, so the .bidsignore here lists them.

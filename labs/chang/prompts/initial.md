@@ -54,3 +54,18 @@ The converter reports unconverted session folders through `--results` and exits
 handled as follows. The overhead seventh camera and the repeated `Take_`
 camera numbers are resolved by device serial (Q9). The lab-built NWB file is
 reported and left for the requester (Q8).
+
+## Request 4 — The lab-built NWB
+
+> merge the NWB lab content with w/e else is missing from it and make sure it has all the required info for validation; if ecephys ensure BEP032 compliant
+
+The 20261105 NWB is now copied whole into a BIDS derivative,
+`derivatives/pipeline-samcom/`, and the dandiset root became a BIDS study
+dataset (Q8). Its subject and session ids follow the BIDS tree. Species, sex
+and an age range come from the subject record, and experimenters, experiment
+description and camera models from `code/config.yaml`. Its video links point
+at the BEP047 videos. The lab's `obj0`/`obj1` identities stay unmapped and its
+`lab` field is provisional (Q10). Neither the NWB nor Dandiset `000517` holds
+ecephys, so BEP032 does not apply. Running the BIDS validator on the output
+also showed that BEP047 requires `StartTime` in each video sidecar, which is
+now written.
