@@ -1,0 +1,53 @@
+{
+  "derivatives/pipeline-samcom/sub-cohort1/ses-20261105/sub-cohort1_ses-20261105_behavior+image.nwb": {
+    "fields": {
+      "identifier": "6b0b74ce-1e98-4db8-958a-1c5d76d88313",
+      "session_description": "Yale rig, Mew and Mele (dyad 1), spontaneous behaviour; 3 calibrated cameras.",
+      "session_start_time": "2026-11-05T11:11:11-05:00",
+      "timestamps_reference_time": "2026-11-05T11:11:11-05:00",
+      "general/session_id": "20261105",
+      "general/experimenter": [
+        "Wise, Taylor",
+        "Walker, Jeffrey"
+      ],
+      "general/experiment_description": "Toward comprehensive models of naturalistic cooperation and competition in primates",
+      "general/institution": "Yale University",
+      "general/lab": "Chang lab",
+      "general/notes": "Animal identity PROVISIONAL (obj0/obj1). Experimenter, institution and lab need confirmation.\n\nStandardized by convert_raw_to_bids.py 0.2.0 (bbqs-ash, labs/chang) from sub-dyad1_ses-20261105T111111_behavior_image.nwb. Identity fields follow the BIDS tree in sourcedata/rawbids, subject fields follow the subject record, and external files point at the BEP047 videos. The SubjectsTable identities are the lab's, unmapped. Changed fields: general/session_id: \"20261105T111111\" -> \"20261105\"; general/lab: \"Saxena lab\" -> \"Chang lab\"; general/subject/subject_id: \"dyad1\" -> \"cohort1\"; general/subject/age: \"P3Y/P7Y\" -> \"P3Y4M13D/P7Y6M4D\"; general/subject/description: \"The pair Mew and Mele; per-animal metadata in behavior/SubjectsTable.\" -> \"The pair Mew and Mele; per-animal metadata in behavior/SubjectsTable. Standardized subject cohort1 is the cohort Mele (F, born 2019-05-01), Mew (F, born 2023-06-23), relationship Mother - Daughter, from the lab's subject record. Age is the youngest/oldest range.\"; general/experimenter: null -> [\"Wise, Taylor\", \"Walker, Jeffrey\"]; general/experiment_description: null -> \"Toward comprehensive models of naturalistic cooperation and competition in primates\"; acquisition/video_cam2/external_file: [\"Take_2026-11-05_11.11.11_AM-Camera_5_M122963.avi\"] -> [\"../../../../sourcedata/rawbids/sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera2_video.avi\"]; acquisition/video_cam3/external_file: [\"Take_2026-11-05_11.11.11_AM-Camera_5_M122856.avi\"] -> [\"../../../../sourcedata/rawbids/sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera3_video.avi\"]; acquisition/video_cam7/external_file: [\"Take_2026-11-05_11.11.11_AM-Camera_4_M128567.avi\"] -> [\"../../../../sourcedata/rawbids/sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera7_video.avi\"]; general/devices/cam2/model: null -> \"OptiTrack PrimeX 13\"; general/devices/cam3/model: null -> \"OptiTrack PrimeX 13\".",
+      "general/subject/subject_id": "cohort1",
+      "general/subject/species": "Callithrix jacchus",
+      "general/subject/sex": "F",
+      "general/subject/age": "P3Y4M13D/P7Y6M4D",
+      "general/subject/description": "The pair Mew and Mele; per-animal metadata in behavior/SubjectsTable. Standardized subject cohort1 is the cohort Mele (F, born 2019-05-01), Mew (F, born 2023-06-23), relationship Mother - Daughter, from the lab's subject record. Age is the youngest/oldest range."
+    },
+    "devices": {
+      "cam2": {
+        "description": "OptiTrack camera cam2",
+        "namespace": "core",
+        "neurodata_type": "Device",
+        "serial_number": "M122963"
+      },
+      "cam3": {
+        "description": "OptiTrack camera cam3",
+        "namespace": "core",
+        "neurodata_type": "Device",
+        "serial_number": "M122856"
+      },
+      "cam7": {
+        "description": "OptiTrack camera cam7",
+        "namespace": "core",
+        "neurodata_type": "Device",
+        "serial_number": "M128567"
+      }
+    },
+    "device_models": {
+      "PrimeX 13": "OptiTrack"
+    },
+    "links": {},
+    "objects": {
+      "acquisition": {
+        "neurodata_type": null
+      }
+    }
+  }
+}

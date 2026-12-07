@@ -9,24 +9,26 @@ import dataclasses
 import datetime
 import fractions
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import uuid
 import zoneinfo
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+import h5py
+import numpy
 import tqdm
 import yaml
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 SESSION_PATTERN = re.compile(r"^(?P<date>\d{8})_(?P<animal1>[^_]+)_(?P<animal2>[^_]+)$")
 VIDEO_PATTERN = re.compile(r"Camera_(?P<camera>\d+)_(?P<serial>[^.]+)\.avi$", re.IGNORECASE)
-UNCONVERTED_STREAMS = {
-    ".nwb": "OPEN_QUESTIONS Q8, lab-built NWB with derived tracking and camera calibration",
-}
+NWB_TEXT = h5py.string_dtype()
 EVENT_COLUMNS = [
     "onset",
     "duration",
@@ -608,6 +610,259 @@ def probe_video(*, source: Path, ffprobe_bin: str, timezone_name: str) -> tuple[
     return suffix, {key: value for key, value in sidecar.items() if value is not None}
 
 
+def iso_duration(*, start: datetime.date, end: datetime.date) -> str:
+    """Calendar ISO 8601 duration from *start* to *end*, as NWB and DANDI expect for ``age``."""
+
+    years = end.year - start.year
+    months = end.month - start.month
+    days = end.day - start.day
+    if days < 0:
+        months -= 1
+        days += (end.replace(day=1) - datetime.timedelta(days=1)).day
+    if months < 0:
+        years -= 1
+        months += 12
+    parts = "".join(f"{value}{unit}" for value, unit in ((years, "Y"), (months, "M"), (days, "D")) if value)
+    duration = f"P{parts or '0D'}"
+    return duration
+
+
+def age_range(*, birth_dates: list[datetime.date], on: datetime.date) -> str:
+    """The age of a group as ``youngest/oldest``, or a single age when every birth date agrees."""
+
+    youngest = iso_duration(start=max(birth_dates), end=on)
+    oldest = iso_duration(start=min(birth_dates), end=on)
+    age = youngest if youngest == oldest else f"{youngest}/{oldest}"
+    return age
+
+
+def experimenter_name(name: str, /) -> str:
+    """``Last, First`` as NWB recommends, from a name written ``First Last``."""
+
+    parts = name.split()
+    if "," in name or len(parts) < 2:
+        return name
+    formatted = f"{parts[-1]}, {' '.join(parts[:-1])}"
+    return formatted
+
+
+def decode_text(value: Any, /) -> Any:
+    if isinstance(value, bytes):
+        return value.decode("utf-8")
+    if isinstance(value, numpy.ndarray):
+        return [decode_text(item) for item in value.tolist()]
+    return value
+
+
+def read_text(*, file: h5py.File, path: str) -> Any:
+    if path not in file:
+        return None
+    value = decode_text(file[path][()])
+    return value
+
+
+def nwb_version(file: h5py.File, /) -> tuple[int, ...]:
+    version = tuple(int(part) for part in re.findall(r"\d+", str(decode_text(file.attrs.get("nwb_version", "2.0.0")))))
+    return version[:3]
+
+
+def stable_object_id(*, identifier: str, path: str) -> str:
+    """A deterministic ``object_id`` so that reruns over the same lab file write the same output."""
+
+    object_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{identifier}{path}"))
+    return object_id
+
+
+def ensure_typed_group(*, file: h5py.File, path: str, neurodata_type: str, identifier: str) -> h5py.Group:
+    group = file.require_group(path)
+    if "neurodata_type" not in group.attrs:
+        group.attrs["namespace"] = "core"
+        group.attrs["neurodata_type"] = neurodata_type
+        group.attrs["object_id"] = stable_object_id(identifier=identifier, path=group.name)
+    return group
+
+
+def write_text(*, file: h5py.File, path: str, value: str | list[str], attributes: dict[str, str] | None = None) -> None:
+    """Replace a text dataset, keeping the attributes the lab's dataset carried."""
+
+    kept = dict(file[path].attrs) if path in file else {}
+    if path in file:
+        del file[path]
+    dataset = file.create_dataset(path, data=value, dtype=NWB_TEXT)
+    for name, attribute in {**(attributes or {}), **kept}.items():
+        dataset.attrs[name] = attribute
+
+
+@dataclasses.dataclass(frozen=True)
+class LabNwbMetadata:
+    """What the standardized copy of a lab-built NWB takes from this conversion rather than from the lab file."""
+
+    subject_id: str
+    session_id: str
+    species: str
+    sex: str
+    birth_dates: tuple[datetime.date, ...]
+    subject_note: str
+    institution: str
+    lab: str
+    experimenters: tuple[str, ...]
+    experiment_description: str
+    timezone: str
+    camera_manufacturer: str | None
+    camera_models: dict[str, str]
+    external_files: dict[str, str]
+    note: str
+
+
+def _start_time(*, value: str, timezone_name: str) -> str:
+    moment = datetime.datetime.fromisoformat(value)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=zoneinfo.ZoneInfo(timezone_name))
+    return moment.isoformat()
+
+
+def plan_lab_nwb(*, source: h5py.File, metadata: LabNwbMetadata) -> dict[str, Any]:
+    """Every text field the standardized copy writes, keyed by HDF5 path.
+
+    Identity fields follow the BIDS tree and subject fields follow SubjectRecord.csv, so they replace the lab's
+    values. Descriptive fields the lab left empty are filled in. The lab's own notes are kept and extended.
+    """
+
+    start_time = _start_time(value=read_text(file=source, path="session_start_time"), timezone_name=metadata.timezone)
+    reference_time = read_text(file=source, path="timestamps_reference_time")
+    session_date = datetime.datetime.fromisoformat(start_time).date()
+    lab_subject_note = read_text(file=source, path="general/subject/description")
+    planned: dict[str, Any] = {
+        "session_start_time": start_time,
+        "timestamps_reference_time": (
+            start_time if reference_time is None else _start_time(value=reference_time, timezone_name=metadata.timezone)
+        ),
+        "general/session_id": metadata.session_id,
+        "general/institution": metadata.institution,
+        "general/lab": metadata.lab,
+        "general/subject/subject_id": metadata.subject_id,
+        "general/subject/species": metadata.species,
+        "general/subject/sex": metadata.sex,
+        "general/subject/age": age_range(birth_dates=list(metadata.birth_dates), on=session_date),
+        "general/subject/description": " ".join(part for part in (lab_subject_note, metadata.subject_note) if part),
+    }
+    for path, value in (
+        ("general/experimenter", list(metadata.experimenters)),
+        ("general/experiment_description", metadata.experiment_description),
+        ("session_description", metadata.experiment_description),
+    ):
+        if not read_text(file=source, path=path):
+            planned[path] = value
+    return planned
+
+
+def standardize_lab_nwb(*, source: Path, output: Path, metadata: LabNwbMetadata) -> list[dict[str, Any]]:
+    """Copy a lab-built NWB whole and fill in what DANDI needs, returning each field changed with its old value.
+
+    Nothing the lab wrote is removed. Its text fields that change are listed in the returned record and in the
+    appended notes, and every group and dataset is kept.
+    """
+
+    with h5py.File(source, "r") as lab_file:
+        identifier = str(read_text(file=lab_file, path="identifier"))
+        version = nwb_version(lab_file)
+        planned = plan_lab_nwb(source=lab_file, metadata=metadata)
+        object_names: list[str] = []
+        lab_file.visit(object_names.append)
+        linked = {name: decode_text(lab_file[name][()]) for name in object_names if name.endswith("/external_file")}
+        missing = sorted(
+            Path(name).name
+            for names in linked.values()
+            for name in names
+            if Path(name).name not in metadata.external_files
+        )
+        if missing:
+            raise ValueError(f"{source.name} links videos not in its session folder: {', '.join(missing)}")
+        originals = {path: read_text(file=lab_file, path=path) for path in planned}
+        lab_notes = read_text(file=lab_file, path="general/notes") or ""
+        devices = (
+            {
+                name: decode_text(group.attrs.get("serial_number"))
+                for name, group in lab_file["general/devices"].items()
+                if isinstance(group, h5py.Group) and "neurodata_type" in group.attrs
+            }
+            if "general/devices" in lab_file
+            else {}
+        )
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, output)
+    changes: list[dict[str, Any]] = []
+    with h5py.File(output, "r+") as nwb:
+        if "general/subject" not in nwb:
+            ensure_typed_group(file=nwb, path="general/subject", neurodata_type="Subject", identifier=identifier)
+        for path, value in planned.items():
+            if originals[path] == value:
+                continue
+            attributes = {"reference": "birth"} if path.endswith("/age") and version >= (2, 6) else None
+            write_text(file=nwb, path=path, value=value, attributes=attributes)
+            changes.append({"Field": path, "Original": originals[path], "Standardized": value})
+
+        for name, files in linked.items():
+            relinked = [metadata.external_files[Path(file_name).name] for file_name in files]
+            write_text(file=nwb, path=name, value=relinked)
+            changes.append({"Field": name, "Original": files, "Standardized": relinked})
+
+        for name, serial in sorted(devices.items()):
+            model = metadata.camera_models.get(str(serial))
+            device = nwb[f"general/devices/{name}"]
+            if model is None or metadata.camera_manufacturer is None or "model" in device:
+                continue
+            if version >= (2, 9):
+                model_group = nwb.require_group("general/devices/models").get(model)
+                if model_group is None:
+                    model_group = ensure_typed_group(
+                        file=nwb,
+                        path=f"general/devices/models/{model}",
+                        neurodata_type="DeviceModel",
+                        identifier=identifier,
+                    )
+                    model_group.attrs["manufacturer"] = metadata.camera_manufacturer
+                    model_group.attrs["description"] = f"{metadata.camera_manufacturer} {model} camera."
+                device["model"] = h5py.SoftLink(model_group.name)
+            else:
+                device.attrs["manufacturer"] = metadata.camera_manufacturer
+                device.attrs["model_name"] = model
+            changes.append(
+                {
+                    "Field": f"general/devices/{name}/model",
+                    "Original": None,
+                    "Standardized": f"{metadata.camera_manufacturer} {model}",
+                }
+            )
+
+        summary = "; ".join(
+            f"{change['Field']}: {json.dumps(change['Original'], ensure_ascii=False)} -> "
+            f"{json.dumps(change['Standardized'], ensure_ascii=False)}"
+            for change in changes
+        )
+        notes = "\n\n".join(part for part in (lab_notes, f"{metadata.note} Changed fields: {summary}.") if part)
+        write_text(file=nwb, path="general/notes", value=notes)
+    return changes
+
+
+def video_start_times(acquisition_times: dict[str, str], /) -> dict[str, float]:
+    """BEP047 ``StartTime`` per recording: its offset from the run's earliest acquisition time.
+
+    ``acq_time`` minus ``StartTime`` is then the same moment for every video of the run, as BEP047 requires.
+    """
+
+    parsed = {
+        label: datetime.datetime.fromisoformat(value) for label, value in acquisition_times.items() if value != "n/a"
+    }
+    zero = min(parsed.values(), default=None)
+    start_times = {
+        label: (parsed[label] - zero).total_seconds() if label in parsed and zero is not None else 0.0
+        for label in acquisition_times
+    }
+    return start_times
+
+
 class Converter:
     def __init__(
         self,
@@ -635,10 +890,19 @@ class Converter:
         self.ignored: list[Path] = []
         self.pending: dict[str, str] = {}
         self.failed: dict[str, str] = {}
+        cameras = self.config.get("cameras", {})
         self.serial_cameras = {
-            str(serial): int(camera)
-            for serial, camera in (self.config.get("cameras", {}).get("serial_numbers") or {}).items()
+            str(serial): int(camera) for serial, camera in (cameras.get("serial_numbers") or {}).items()
         }
+        self.camera_manufacturer = cameras.get("manufacturer")
+        self.camera_models = {str(serial): str(model) for serial, model in (cameras.get("models") or {}).items()}
+        self.tracking = self.config.get("tracking", {})
+        self.derivative_dir = (
+            output_dir / "derivatives" / f"pipeline-{sanitize_label(self.tracking.get('pipeline', 'lab'))}"
+        )
+        self.participants: dict[str, Participant] = {}
+        self.unconverted: dict[Path, str] = {}
+        self.lab_nwb_outputs: list[Path] = []
 
     def run(self) -> int:
         if not self.raw_dir.is_dir():
@@ -659,6 +923,7 @@ class Converter:
         if participant_source is None:
             print(f"ERROR: no SubjectRecord.csv or participants.tsv under {self.raw_dir}", file=sys.stderr)
 
+        self.participants = participants
         converted_sessions: list[Session] = []
         if sessions:
             self._write_dataset_files(participants=participants, cohorts=cohorts)
@@ -677,6 +942,7 @@ class Converter:
                     self.pending.update(dict.fromkeys(folders, reason))
             self._write_session_tables(converted_sessions)
             self._write_scans_tables()
+            self._write_study_files()
         self._report_ignored(participant_source=participant_source, sessions=sessions)
         self._write_results()
 
@@ -803,6 +1069,7 @@ class Converter:
         beh_dir = self.bids_dir / f"sub-{session.subject_label}" / f"ses-{session.session_label}" / "beh"
 
         labels: dict[str, tuple[Path, str]] = {}
+        video_outputs: dict[str, Path] = {}
         for index, source in enumerate(videos, start=1):
             label, serial = recording_label(source=source, index=index, serial_cameras=self.serial_cameras)
             if label in labels:
@@ -814,14 +1081,18 @@ class Converter:
 
         if videos or recognized_json:
             beh_dir.mkdir(parents=True, exist_ok=True)
+        probes = {
+            label: probe_video(source=source, ffprobe_bin=self.ffprobe_bin, timezone_name=self.project["timezone"])
+            for label, (source, _serial) in labels.items()
+        }
+        start_times = video_start_times(
+            {label: sidecar.get("AcquisitionTime", "n/a") for label, (_suffix, sidecar) in probes.items()}
+        )
         for label, (source, serial) in labels.items():
-            suffix, sidecar = probe_video(
-                source=source,
-                ffprobe_bin=self.ffprobe_bin,
-                timezone_name=self.project["timezone"],
-            )
+            suffix, sidecar = probes[label]
             output_name = f"{session.prefix}_recording-{label}_{suffix}.avi"
             output_media = beh_dir / output_name
+            video_outputs[source.name] = output_media
             source_stat = source.stat()
             output_is_current = False
             if output_media.exists():
@@ -839,10 +1110,21 @@ class Converter:
                     "DeviceSerialNumber": serial,
                     "RecordedParticipants": list(session.cohort.participant_ids),
                     "TaskName": session.task_label,
-                    "DeviceManufacturer": "PROVISIONAL Q6: unknown",
+                    "DeviceManufacturer": (
+                        f"PROVISIONAL Q6: {self.camera_manufacturer}"
+                        if self.camera_manufacturer
+                        else "PROVISIONAL Q6: unknown"
+                    ),
                     "SourceFile": source.name,
+                    "StartTime": start_times[label],
+                    "StartTimeSource": (
+                        "Seconds from the earliest AcquisitionTime among this run's videos, all read from the "
+                        "acquisition software's filename timestamps. Videos of one take share it and start at 0."
+                    ),
                 }
             )
+            if serial in self.camera_models:
+                sidecar["ManufacturersModelName"] = f"PROVISIONAL Q6: {self.camera_models[serial]}"
             write_json(path=output_media.with_suffix(".json"), data=sidecar)
 
         if recognized_json:
@@ -855,10 +1137,143 @@ class Converter:
         else:
             self.ignored.extend(json_files)
 
-        supported = set(videos) | set(recognized_json)
+        lab_nwbs: list[Path] = []
+        for source in (path for path in files if path.suffix.lower() == ".nwb"):
+            try:
+                self._convert_lab_nwb(session=session, source=source, video_outputs=video_outputs)
+            except ValueError as error:
+                self.unconverted[source] = str(error)
+            else:
+                lab_nwbs.append(source)
+
+        supported = set(videos) | set(recognized_json) | set(lab_nwbs)
         self.ignored.extend(path for path in files if path not in supported and path not in self.ignored)
         produced = bool(supported)
         return produced
+
+    def _convert_lab_nwb(self, *, session: Session, source: Path, video_outputs: dict[str, Path]) -> None:
+        """Write the standardized copy of a lab-built NWB into the tracking derivative (Q8)."""
+
+        subject = session.subject_label
+        session_dir = self.derivative_dir / f"sub-{subject}" / f"ses-{session.session_label}"
+        output = session_dir / f"sub-{subject}_ses-{session.session_label}_{self.tracking['modalities']}.nwb"
+        if output in self.lab_nwb_outputs:
+            raise ValueError(f"a second lab NWB in session {session.session_label} would overwrite {output.name}")
+        members = [self.participants[participant_id] for participant_id in session.cohort.participant_ids]
+        sexes = {member.sex for member in members}
+        individuals = ", ".join(
+            f"{member.participant_id} ({member.sex}, born {member.date_of_birth})" for member in members
+        )
+        metadata = LabNwbMetadata(
+            subject_id=subject,
+            session_id=session.session_label,
+            species=self.project["species"],
+            sex=sexes.pop() if len(sexes) == 1 else "O",
+            birth_dates=tuple(datetime.date.fromisoformat(member.date_of_birth) for member in members),
+            subject_note=(
+                f"Standardized subject {subject} is the cohort {individuals}, relationship "
+                f"{session.cohort.relationship}, from the lab's subject record. Age is the youngest/oldest range."
+            ),
+            institution=self.project["institution"],
+            lab=self.project["lab"],
+            experimenters=tuple(experimenter_name(name) for name in self.project["experimenters"]),
+            experiment_description=self.project["name"],
+            timezone=self.project["timezone"],
+            camera_manufacturer=self.camera_manufacturer,
+            camera_models=self.camera_models,
+            external_files={
+                name: Path(os.path.relpath(path, session_dir)).as_posix() for name, path in video_outputs.items()
+            },
+            note=(
+                f"Standardized by {Path(__file__).name} {VERSION} (bbqs-ash, labs/chang) from {source.name}. "
+                "Identity fields follow the BIDS tree in sourcedata/rawbids, subject fields follow the subject record, "
+                "and external files point at the BEP047 videos. The SubjectsTable identities are the lab's, unmapped."
+            ),
+        )
+        changes = standardize_lab_nwb(source=source, output=output, metadata=metadata)
+        rawbids = Path(self.bids_config["output_subdirectory"])
+        sidecar = {
+            "Description": self.tracking.get("description", "Lab-built NWB file."),
+            "SourceFile": source.relative_to(self.raw_dir).as_posix(),
+            "Sources": [
+                f"bids:rawbids:{path.relative_to(self.bids_dir).as_posix()}"
+                for _name, path in sorted(video_outputs.items(), key=lambda item: item[1].name)
+            ],
+            "ParticipantIDs": list(session.cohort.participant_ids),
+            "AnimalIdentities": self.tracking.get("identities", "Unmapped lab identities."),
+            "VideoLinks": f"external_file paths are relative to this file and resolve into {rawbids.as_posix()}.",
+            "StandardizedFields": changes,
+        }
+        write_json(path=output.with_suffix(".json"), data=sidecar)
+        self.lab_nwb_outputs.append(output)
+        self.converted += 1
+
+    def _write_study_files(self) -> None:
+        """The BIDS study root, and the tracking derivative's dataset files once a derivative exists.
+
+        The study root keeps DANDI from validating sourcedata/rawbids as a dataset of its own against the released
+        BIDS schema, which has no BEP047 rules yet.
+        """
+
+        generated_by = {
+            "Name": Path(__file__).name,
+            "Version": VERSION,
+            "CodeURL": "https://github.com/brain-bbqs/bbqs-ash/tree/main/labs/chang",
+        }
+        authors = [self.project["principal_investigator"], *self.project["experimenters"]]
+        rawbids = self.bids_config["output_subdirectory"]
+        write_json(
+            path=self.output_dir / "dataset_description.json",
+            data={
+                "Name": self.project["name"],
+                "BIDSVersion": self.bids_config["version"],
+                "DatasetType": "study",
+                "Authors": authors,
+                "Funding": [self.project["grant_award_number"]],
+                "GeneratedBy": [generated_by],
+            },
+        )
+        (self.output_dir / "README").write_text(
+            f"# {self.project['name']}\n\n"
+            "BIDS study dataset of dyadic marmoset sessions.\n\n"
+            f"- {rawbids}/ holds the BEP047 videos and behavioral events, with one subject per cohort.\n"
+            "- sourcedata/raw/participants.tsv lists the individual animals.\n"
+            f"- {self.derivative_dir.relative_to(self.output_dir).as_posix()}/ holds the lab-built NWB files, where "
+            "the lab supplied them, with camera calibration, SAM mask tracks and the centre of mass of both animals.\n",
+            encoding="utf-8",
+        )
+        (self.output_dir / ".bidsignore").write_text("dandiset.yaml\n", encoding="utf-8")
+        if not self.derivative_dir.is_dir():
+            return
+        lab_pipeline = self.tracking.get("generated_by", {})
+        write_json(
+            path=self.derivative_dir / "dataset_description.json",
+            data={
+                "Name": f"{self.project['name']}: {self.tracking.get('name', 'tracking')}",
+                "BIDSVersion": self.bids_config["version"],
+                "DatasetType": "derivative",
+                "Authors": authors,
+                "GeneratedBy": [
+                    {"Name": lab_pipeline.get("name", "lab"), "Description": lab_pipeline.get("description", "")},
+                    generated_by,
+                ],
+                "SourceDatasets": [{"URL": f"../../{rawbids}/"}],
+                "DatasetLinks": {"rawbids": f"../../{rawbids}"},
+            },
+        )
+        (self.derivative_dir / "README").write_text(
+            f"# {self.tracking.get('name', 'Tracking')}\n\n"
+            f"{self.tracking.get('description', '')}\n\n"
+            "Each NWB file is the lab's own file with every group kept. The converter fills in subject, session and "
+            "device metadata and points its external video links at the raw BIDS dataset. Each JSON sidecar lists "
+            "the fields it changed and their original values.\n\n"
+            f"{self.tracking.get('identities', '')}\n\n"
+            "NWB files and their sidecars are not BIDS files, so the .bidsignore here lists them.\n",
+            encoding="utf-8",
+        )
+        (self.derivative_dir / ".bidsignore").write_text(
+            f"*_{self.tracking['modalities']}.nwb\n*_{self.tracking['modalities']}.json\n", encoding="utf-8"
+        )
 
     def _write_session_tables(self, sessions: list[Session], /) -> None:
         grouped: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
@@ -953,14 +1368,14 @@ class Converter:
             if any(parent in session_paths for parent in path.parents):
                 continue
             self.ignored.append(path)
-        unique = sorted(set(self.ignored))
+        unique = sorted(set(self.ignored) | set(self.unconverted))
         self.ignored = unique
         for path in unique:
-            question = UNCONVERTED_STREAMS.get(path.suffix.lower())
-            if question is None:
+            reason = self.unconverted.get(path)
+            if reason is None:
                 print(f"IGNORED: {path.relative_to(self.raw_dir)}")
             else:
-                print(f"UNCONVERTED ({question}): {path.relative_to(self.raw_dir)}")
+                print(f"UNCONVERTED ({reason}): {path.relative_to(self.raw_dir)}")
 
 
 def build_parser() -> argparse.ArgumentParser:

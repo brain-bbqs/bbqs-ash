@@ -9,9 +9,9 @@ is treated as final.
 | Q2 | Implemented, unconfirmed | Uses `Callithrix jacchus` as the binomial for “marmosets” |
 | Q3 | Implemented, unconfirmed | Normalizes trial clocks with cumulative terminal event times |
 | Q4 | Waiting on lab | Preserves numeric codes without guessed meanings; root sessions use `task-unknown` |
-| Q6 | Waiting on lab | Uses `America/New_York`; camera manufacturer and positions remain unknown |
-| Q8 | Waiting on requester | The lab-built `*_behavior_image.nwb` in `20261105_Mele_Mew` is reported as `UNCONVERTED` |
+| Q6 | Waiting on lab | Uses `America/New_York`; OptiTrack PrimeX 13 for cameras 1-6 from the lab's NWB; the overhead model and positions remain unknown |
 | Q9 | Implemented, unconfirmed | Numbers cameras by device serial, cameras 1-6 as on 20260623 and the overhead camera as 7 |
+| Q10 | Waiting on lab | The standardized lab NWB says `Chang lab` and keeps the provisional `obj0`/`obj1` identities |
 
 ## Waiting on the lab
 
@@ -26,37 +26,35 @@ in `code/config.yaml` and adds documented labels without altering raw values.
 ### Q6 — Acquisition hardware and timezone
 
 Confirm the camera manufacturer, model, camera positions, and acquisition
-timezone. The converter currently writes the serial number from each filename,
-marks manufacturer unknown, and interprets acquisition times in
-`America/New_York`. The answer lands in `code/config.yaml` and video sidecars.
+timezone. The converter writes the serial number from each filename and
+interprets acquisition times in `America/New_York`. The answer lands in
+`code/config.yaml`, the video sidecars and the standardized NWB devices.
 
-Partial evidence from the lab's 20261105 NWB notes: cameras 1-6 are side
-cameras and camera 7 (serial `M128567`) is overhead. Its session start time is
-`2026-11-05T11:11:11-05:00`, consistent with `America/New_York`. Its session
-description reads "spontaneous behaviour", a candidate task label for that
-root-level session (Q4).
+The lab's 20261105 NWB supplies partial answers, now used provisionally. Its
+device descriptions name cameras 1-6 "OptiTrack PrimeX 13", so
+`cameras.manufacturer` and `cameras.models` carry that. Video sidecars say
+`DeviceManufacturer` and `ManufacturersModelName` with a `PROVISIONAL Q6`
+prefix, and the NWB links each camera to a `DeviceModel`. Camera 7 (serial
+`M128567`) is overhead and only called "OptiTrack camera", so its model stays
+unset. The session start time is `2026-11-05T11:11:11-05:00`, consistent with
+`America/New_York`. Its session description reads "spontaneous behaviour", a
+candidate task label for that root-level session (Q4).
 
-## Waiting on the requester
+### Q10 — Metadata in the lab-built NWB
 
-### Q8 — The lab-built NWB file
+The lab's NWB asks for confirmation before any deposit of its experimenter,
+institution and lab. The standardized copy now says lab `Chang lab` (was
+`Saxena lab`), institution `Yale University`, and experimenters Taylor Wise and
+Jeffrey Walker, from Request 2. The NWB's notes suggest the tracking itself was
+built with the Saxena lab's tools, which the derivative's
+`dataset_description.json` credits. Confirm the lab, and whether Saxena lab
+members belong among the derivative's authors.
 
-The 2026-12 upload put `sub-dyad1_ses-20261105T111111_behavior_image.nwb`
-(2.3 GB) beside the session's videos. It was built by
-`tools/yale_sessions/scripts/build_session_nwb.py` and holds:
-
-- `CalibratedCamera` devices `cam1`-`cam7` with intrinsics, distortion, rotation and translation
-- `ImageSeries` linking each raw AVI by file name, plus two downsampled previews
-- `processing/behavior`: SAM mask tracks (`sam_tracks`, RLE masks per camera and frame), 3D centre of mass (`com3d`, 6 cameras, and `com3d_7cam`) with QC tables, and a `SubjectsTable`
-
-The approved plan targets a BEP047 raw tree and has no place for derived
-tracking. Choosing one is a strategy decision. Options include copying the file
-unchanged into a BIDS `derivatives/` dataset, extracting the calibration into the
-video sidecars, or leaving it in the incoming dandiset only. Its own identities
-also differ from this conversion's. It names the dyad `dyad1` (here `cohort1`)
-and the session `20261105T111111` (here `ses-20261105`). Its animal identities
-are `obj0` and `obj1`, provisional until lever 1 is read in the video. Its notes
-say experimenter, institution and lab ("Saxena lab") need confirmation before
-any deposit. The converter reports it as `UNCONVERTED` and writes nothing from it.
+The lab's `SubjectsTable` names its animals `obj0` and `obj1`, provisional
+until lever 1 is read in the video. Nothing in the upload ties them to Mele or
+Mew, so they stay unmapped. The NWB subject is the cohort `cohort1`. When the
+lab supplies the mapping, it lands in `code/config.yaml` and the converter can
+add the names without changing the `obj` ids.
 
 ## Implemented as proposed but unconfirmed
 
@@ -96,3 +94,28 @@ finds a different relationship.
 | Q5 | Use `sub-cohort<id>` and link comma-separated individual IDs | Request 2 |
 | Q6 (people) | Steve Chang; Taylor Wise and Jeffrey Walker; Taylor Wise contact; no prior code | Request 2 |
 | Q7 | GitHub and Ubuntu package access supplied | Request 2 |
+| Q8 | The lab-built NWB is copied whole into `derivatives/pipeline-samcom/`, a BIDS derivative of a study-level dandiset root, with DANDI metadata filled in and video links pointed at `sourcedata/rawbids` | Request 4, see below |
+
+### Q8 — Where the lab-built NWB went
+
+Request 4 asked for the NWB to be merged with whatever it lacked and made
+valid for upload. Placement was not specified, so the converter follows the
+repository's standard for processed files beside a BEP047 tree (Talmo
+precedent). The dandiset root becomes a `DatasetType: "study"` dataset, and
+the NWB goes into the derivative `derivatives/pipeline-samcom/` as
+`sub-cohort1/ses-20261105/sub-cohort1_ses-20261105_behavior+image.nwb`. That
+name is what `dandi organize` would give the file, and it uses the BIDS tree's
+subject and session labels. A study root also keeps DANDI from validating
+`sourcedata/rawbids` against the released BIDS schema, which rejects every
+BEP047 file. Without it, upload gating refused those files.
+
+The file keeps every group the lab wrote. `code/README.md` lists each field the
+converter changes. The sidecar and the file's notes record the original values.
+No ecephys exists in this session, the NWB, or Dandiset `000517`, so BEP032
+does not apply.
+
+Alternatives, if the requester prefers one:
+
+- An NWB at the dandiset root, `sub-cohort1/sub-cohort1_ses-20261105_behavior+image.nwb`, in DANDI's own layout. This needs no study root, but then `sourcedata/rawbids` is validated as its own BIDS dataset again.
+- Extracting the calibration into the BEP047 video sidecars and leaving the tracking in the incoming dandiset only.
+- One NWB per animal, once `obj0`/`obj1` are mapped to Mele and Mew (Q10).

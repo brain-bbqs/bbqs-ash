@@ -8,6 +8,7 @@ project:
   name: Toward comprehensive models of naturalistic cooperation and competition in primates
   grant_award_number: U01DA063534
   institution: Yale University
+  lab: Chang lab  # PROVISIONAL Q10: the lab's NWB says "Saxena lab", pending the lab's confirmation.
   principal_investigator: Steve Chang
   experimenters:
     - Taylor Wise
@@ -18,6 +19,17 @@ project:
   default_task: unknown  # PROVISIONAL Q4: used when no task folder is present.
 
 cameras:
+  # PROVISIONAL Q6: manufacturer and models come from the device descriptions in
+  # the lab's 20261105 NWB ("OptiTrack PrimeX 13" for cameras 1-6). The overhead
+  # camera's model is not stated there, so its serial has no model entry.
+  manufacturer: OptiTrack
+  models:
+    M122969: PrimeX 13
+    M122963: PrimeX 13
+    M122856: PrimeX 13
+    M122877: PrimeX 13
+    M122968: PrimeX 13
+    M122964: PrimeX 13
   # PROVISIONAL Q9: the camera number in recording-camera<N> comes from the
   # device serial. Motive's filename numbers changed between sessions and repeat
   # within 20261105 (two Camera_5 files). Cameras 1-6 follow the 20260623
@@ -51,3 +63,24 @@ events:
   task_type_labels: {}
   rewarded_labels: {}
   pull_or_release_labels: {}
+
+tracking:
+  # Q8: a lab-built NWB in a session folder is copied whole into a BIDS
+  # derivative dataset, derivatives/pipeline-<pipeline>/, with the metadata DANDI
+  # needs filled in and its video links pointed at the BEP047 videos.
+  pipeline: samcom
+  modalities: behavior+image
+  name: SAM masks and centre of mass
+  description: >-
+    Lab-built NWB files holding camera calibration, SAM mask tracks and the
+    triangulated 3D centre of mass of both animals, with low-resolution video
+    previews and links to the raw videos in sourcedata/rawbids.
+  generated_by:
+    name: build_session_nwb.py
+    description: >-
+      Lab-built NWB from tools/yale_sessions (Saxena lab): SAM3 mask tracks per
+      camera and the centre of mass triangulated from their centroids.
+  identities: >-
+    The SubjectsTable rows obj0 and obj1 are the lab's provisional SAM object
+    identities. They are not mapped to Mele or Mew until the lab reads lever 1 in
+    the video (Q10).

@@ -1,0 +1,92 @@
+{
+  "Description": "Lab-built NWB files holding camera calibration, SAM mask tracks and the triangulated 3D centre of mass of both animals, with low-resolution video previews and links to the raw videos in sourcedata/rawbids.",
+  "SourceFile": "20261105_Mele_Mew/sub-dyad1_ses-20261105T111111_behavior_image.nwb",
+  "Sources": [
+    "bids:rawbids:sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera2_video.avi",
+    "bids:rawbids:sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera3_video.avi",
+    "bids:rawbids:sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera7_video.avi"
+  ],
+  "ParticipantIDs": [
+    "Mele",
+    "Mew"
+  ],
+  "AnimalIdentities": "The SubjectsTable rows obj0 and obj1 are the lab's provisional SAM object identities. They are not mapped to Mele or Mew until the lab reads lever 1 in the video (Q10).",
+  "VideoLinks": "external_file paths are relative to this file and resolve into sourcedata/rawbids.",
+  "StandardizedFields": [
+    {
+      "Field": "general/session_id",
+      "Original": "20261105T111111",
+      "Standardized": "20261105"
+    },
+    {
+      "Field": "general/lab",
+      "Original": "Saxena lab",
+      "Standardized": "Chang lab"
+    },
+    {
+      "Field": "general/subject/subject_id",
+      "Original": "dyad1",
+      "Standardized": "cohort1"
+    },
+    {
+      "Field": "general/subject/age",
+      "Original": "P3Y/P7Y",
+      "Standardized": "P3Y4M13D/P7Y6M4D"
+    },
+    {
+      "Field": "general/subject/description",
+      "Original": "The pair Mew and Mele; per-animal metadata in behavior/SubjectsTable.",
+      "Standardized": "The pair Mew and Mele; per-animal metadata in behavior/SubjectsTable. Standardized subject cohort1 is the cohort Mele (F, born 2019-05-01), Mew (F, born 2023-06-23), relationship Mother - Daughter, from the lab's subject record. Age is the youngest/oldest range."
+    },
+    {
+      "Field": "general/experimenter",
+      "Original": null,
+      "Standardized": [
+        "Wise, Taylor",
+        "Walker, Jeffrey"
+      ]
+    },
+    {
+      "Field": "general/experiment_description",
+      "Original": null,
+      "Standardized": "Toward comprehensive models of naturalistic cooperation and competition in primates"
+    },
+    {
+      "Field": "acquisition/video_cam2/external_file",
+      "Original": [
+        "Take_2026-11-05_11.11.11_AM-Camera_5_M122963.avi"
+      ],
+      "Standardized": [
+        "../../../../sourcedata/rawbids/sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera2_video.avi"
+      ]
+    },
+    {
+      "Field": "acquisition/video_cam3/external_file",
+      "Original": [
+        "Take_2026-11-05_11.11.11_AM-Camera_5_M122856.avi"
+      ],
+      "Standardized": [
+        "../../../../sourcedata/rawbids/sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera3_video.avi"
+      ]
+    },
+    {
+      "Field": "acquisition/video_cam7/external_file",
+      "Original": [
+        "Take_2026-11-05_11.11.11_AM-Camera_4_M128567.avi"
+      ],
+      "Standardized": [
+        "../../../../sourcedata/rawbids/sub-cohort1/ses-20261105/beh/sub-cohort1_ses-20261105_task-unknown_recording-camera7_video.avi"
+      ]
+    },
+    {
+      "Field": "general/devices/cam2/model",
+      "Original": null,
+      "Standardized": "OptiTrack PrimeX 13"
+    },
+    {
+      "Field": "general/devices/cam3/model",
+      "Original": null,
+      "Standardized": "OptiTrack PrimeX 13"
+    }
+  ]
+}
