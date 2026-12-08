@@ -49,13 +49,15 @@ def _check_skill(skill_directory: pathlib.Path, /) -> list[str]:
     for dependency in (manifest.get("dependencies") or {}).get("apm") or []:
         dependency = dependency if isinstance(dependency, dict) else {}
         path = dependency.get("path", "")
-        is_pinned_external = "git" in dependency and re.fullmatch(r"[0-9a-f]{40}", str(dependency.get("ref", "")))
+        is_pinned_external = "git" in dependency and re.fullmatch(
+            r"[0-9a-f]{40}|\d+\.\d+\.\d+", str(dependency.get("ref", ""))
+        )
         is_sibling = (
             "git" not in dependency and path.startswith("../") and (skill_directory / path / "apm.yml").is_file()
         )
         if not (is_pinned_external or is_sibling):
             errors.append(
-                f"apm.yml dependency {dependency!r} must be path: ../<skill> or a git source with a full SHA ref"
+                f"apm.yml dependency {dependency!r} must be path: ../<skill> or a git source with a version or SHA ref"
             )
     metadata = frontmatter.get("metadata") if isinstance(frontmatter.get("metadata"), dict) else {}
     for field in MANIFEST_ONLY_FIELDS:
