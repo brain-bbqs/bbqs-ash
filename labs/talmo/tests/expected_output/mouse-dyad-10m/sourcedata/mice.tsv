@@ -1,4 +1,4 @@
-mouse_id	species	strain	genotype	sex	coat_color	age	session_count	first_session	last_session
-164332	Mus musculus	CD-1	wild type	F	albino	n/a	11	20250829	20250908
-181313	Mus musculus	CD-1	wild type	F	albino	n/a	10	20250827	20250908
-181321	Mus musculus	CD-1	wild type	M	albino	n/a	16	20250827	20250908
+mouse_id	species	strain	strain_supplier	strain_supplier_code	genotype	manipulation	sex	coat_color	date_of_birth	age_first_session	age_last_session	session_count	first_session	last_session
+164332	Mus musculus	CD-1	bred in the lab's colony	n/a	Esr1-Cre heterozygous	AAV-flex-taCasp3-TEVp injected in the PAG to ablate Esr1+ PAG neurons, before these recordings	F	albino	2025-04-08	P143D	P153D	11	20250829	20250908
+181313	Mus musculus	CD-1	bred in the lab's colony	n/a	Esr1-Cre heterozygous	AAV-flex-taCasp3-TEVp injected in the PAG to ablate Esr1+ PAG neurons, before these recordings	F	albino	2025-04-08	P141D	P153D	10	20250827	20250908
+181321	Mus musculus	CD-1	bred in the lab's colony	n/a	wild type	none	M	albino	2025-04-27	P122D	P134D	16	20250827	20250908

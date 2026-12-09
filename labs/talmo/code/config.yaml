@@ -80,11 +80,16 @@ datasets:
     description: >-
       Multi-camera 3D pose of freely interacting male-female mouse pairs. Five hardware-synchronized
       grayscale cameras at 1280x1024 and about 150.1 fps, two mice per session.
-    # Dataset card and lab reply: "9 CD-1 mice, 4 male and 5 female". Supplier not recorded.
+    # Lab reply of 2026-12-09 (Request 17): "All were bred in our lab colony." The four males are
+    # wild-type CD-1. The five females are Esr1-Cre heterozygotes on a CD-1 background that received
+    # AAV-flex-taCasp3-TEVp in the PAG. Genotype, manipulation and date of birth are per animal, in
+    # the subject table.
     strain: "CD-1"
-    # Lab reply: "As far as I know, all are wild type ... I'm confirming with the experimenters."
-    genotype: "wild type"
-    # Lab reply. Ages are "UNKNOWN - ask Bartul" for every animal for now (Q14).
+    strain_supplier: "bred in the lab's colony"
+    strain_supplier_code: ""
+    # A subject is one male and one female, so it has no single sex. The requester chose U, "unknown"
+    # in the DANDI vocabulary (Request 18). Each animal's own sex is in sourcedata/mice.tsv.
+    subject_sex: "U"
     lab_tables:
       subjects: "mousedyad10m_subjects.tsv"
       sessions: "mousedyad10m_sessions_subjects.tsv"
@@ -149,12 +154,50 @@ datasets:
       Multi-camera 3D pose of one to four mice in an arena with graded levels of environmental
       enrichment. Eight synchronized grayscale cameras at 1280x1024, 30 fps except the 13 sessions of
       2022-10-19 at 60 fps.
-    # Lab reply: "8 CD-1 (Charles River 022), 4 C57BL/6J (Jackson 000664) and 4 BALB/c (Taconic
-    # BALB/cAnNTac)". Which coat color column of the master sheet is which strain is not stated (Q14).
-    strain: "CD-1 (Charles River 022), C57BL/6J (Jackson 000664) and BALB/c (Taconic BALB/cAnNTac)"
-    # Lab reply: "As far as I know, all are wild type ... I'm confirming with the experimenters."
-    genotype: "wild type"
-    # Lab reply. The animal_ids column is empty until the lab can recover the IDs (Q14).
+    # Lab reply of 2026-12-09 (Request 17). White mice are CD-1 or BALB/c, both albino, and the
+    # session table does not tell them apart. The agouti mice are "most likely" the lab's Esr1-flox
+    # line, "originally got from Jessica Tolkuhn's lab from CSHL" and bred in-house. On genotype:
+    # "potentially an esr1 flox, but without a cross there would be no effect".
+    #
+    # Ages are ranges, not dates of birth. The lab gave one date of birth per group and called them
+    # estimates, the mice being "about 10 weeks old at the time". Each range below is that group's
+    # age over the recording days, 2022-10-07 to 2022-10-30, from those estimates, widened outward
+    # to whole weeks: CD-1 born about 2022-08-01, BALB/c about 2022-08-15 (the white range spans
+    # both), agouti about 2022-08-22, C57BL/6J about 2022-07-15.
+    # Each field is a list, with one entry per strain the group may be. `strain` holds only the strain
+    # name. The supplier and its catalog code sit in their own fields.
+    coat_groups:
+      white:
+        strain: ["CD-1", "BALB/c"]
+        supplier: ["Charles River", "Taconic Biosciences"]
+        supplier_code: ["022", "BALB/cAnNTac"]
+        strain_url:
+          - "https://www.criver.com/products-services/find-model/cd-1r-igs-mouse?region=3611"
+          - "https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc"
+        genotype: "wild type"
+        age_range: ["P7W", "P13W"]
+      agouti:
+        strain: ["Esr1-flox"]
+        supplier: ["bred in the lab's colony"]
+        supplier_code: []
+        strain_url: []
+        genotype: "Esr1-flox, most likely, with no Cre cross"
+        age_range: ["P6W", "P10W"]
+      black:
+        strain: ["C57BL/6J"]
+        supplier: ["The Jackson Laboratory"]
+        supplier_code: ["000664"]
+        strain_url:
+          - "https://www.jax.org/strain/000664"
+        genotype: "wild type"
+        age_range: ["P12W", "P16W"]
+    # Lab reply: "There was a single female, and the rest were males", without saying which sessions
+    # she is in. A cohort of several animals has no single sex, and the requester chose O, "other" in
+    # the DANDI vocabulary (Request 18).
+    subject_sex: "O"
+    # PLACEHOLDER. The sex of each placeholder mouse in sourcedata/mice.tsv. U is "unknown". Tracked
+    # in issue 66.
+    mouse_sex: "U"
     lab_tables:
       sessions: "slap2m_sessions_animals.tsv"
     # Preprint, author contributions: "S.N.O. collected the SLAP-2M dataset under the supervision of

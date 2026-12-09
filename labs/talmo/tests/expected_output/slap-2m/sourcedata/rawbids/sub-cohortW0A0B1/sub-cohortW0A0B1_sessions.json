@@ -35,8 +35,8 @@
   "duration": {
     "Description": "Duration as the lab's master sheet gives it, in minutes. Blank for six sessions."
   },
-  "animal_ids": {
-    "Description": "IDs of the animals in the session. n/a until the lab can recover them."
+  "age_range": {
+    "Description": "Age range of the animals in the session, youngest/oldest, as ISO 8601 durations in weeks. It is a range because the lab has only estimated dates of birth, and describes the mice as about 10 weeks old. It spans the ranges of the strain groups present, each covering that group's estimated age over the recording days of 2022-10-07 to 2022-10-30."
   },
   "notes": {
     "Description": "Known issues with the session, from the lab README and dataset card."

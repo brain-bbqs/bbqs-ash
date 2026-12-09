@@ -1,6 +1,6 @@
 {
   "mouse_id": {
-    "Description": "A placeholder, not an animal ID. The lab gave the mice no IDs. Each row stands for one mouse of one coat color present on one day, named <date><color><number>. Mice were not matched by ID across days, so each day's mice are listed separately, and a mouse of the same color on another day may be the same animal. The number of rows for a day and color is the largest number of mice of that color seen together in one session that day, so it is the fewest mice the sessions require, not a count of the animals used."
+    "Description": "A placeholder, not an animal ID. The lab gave the mice no IDs and cannot recover which animals were in which session. Each row stands for one mouse of one coat color present on one day, named <date><color><number>. Mice were not matched by ID across days, so each day's mice are listed separately, and a mouse of the same color on another day may be the same animal. The number of rows for a day and color is the largest number of mice of that color seen together in one session that day, so it is the fewest mice the sessions require, not a count of the animals used."
   },
   "species": {
     "Description": "Binomial species name."
@@ -12,13 +12,25 @@
     "Description": "Coat color as the lab's session table names it: white, agouti or black."
   },
   "strain": {
-    "Description": "n/a, because no source says which coat color is which strain. The preprint states that the collection used eight CD-1 mice (Charles River Strain Code 022), four C57BL/6J mice (Jackson Laboratory Strain Number 000664) and four BALB/c mice (Taconic Biosciences BALB/cAnNTac). CD-1 and BALB/c are albino and C57BL/6J is black, so those strains give two coat colors, while the lab's session table sorts the mice into three: white, agouti and black. None of the three strains is agouti. As an inference from coat color and not a statement by the lab, black mice are most likely C57BL/6J, and the white and agouti labels most likely separate the two albino strains in an order that is not known."
+    "Description": "Name of the strain of the coat-color group, as the lab reports it. Black mice are C57BL/6J. White mice are CD-1 or BALB/c, which are both albino and which the session table does not tell apart. Agouti mice are, in the lab's words, most likely its Esr1-flox line."
+  },
+  "strain_supplier": {
+    "Description": "Supplier of each strain, in the order of the strain column."
+  },
+  "strain_supplier_code": {
+    "Description": "The supplier's catalog code for each strain, in the order of the strain column. n/a for the agouti line, which was bred in the lab's colony."
+  },
+  "strain_url": {
+    "Description": "The supplier's page for the strain, as the lab gave it. Two links separated by a space are the two strains the white group may be. n/a for the agouti line, which was bred in-house."
   },
   "genotype": {
-    "Description": "Genotype as the lab reports it, pending their confirmation with the experimenters."
+    "Description": "Genotype of the coat-color group, as the lab reports it. The agouti mice are potentially Esr1-flox, which has no effect without a Cre cross."
   },
   "sex": {
-    "Description": "n/a. Both males and females were used, and the sex of each mouse is not recorded."
+    "Description": "U (unknown), a placeholder. The lab reports that one mouse was female and the rest male, without saying which sessions she is in."
+  },
+  "age": {
+    "Description": "Age range of the coat-color group, youngest/oldest, as ISO 8601 durations in weeks. It is a range because the lab has only estimated dates of birth, and describes the mice as about 10 weeks old. It covers the group's estimated age over the recording days of 2022-10-07 to 2022-10-30."
   },
   "session_count": {
     "Description": "Number of sessions that day with at least this many mice of this color."
