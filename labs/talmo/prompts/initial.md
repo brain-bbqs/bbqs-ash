@@ -392,3 +392,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - A MouseDyad-10M pair's `sex` in `participants.tsv` is now `U`. Each animal's own sex stays in `sourcedata/mice.tsv`.
 - A SLAP-2M cohort's `sex` is `O`. The placeholder mice in its `mice.tsv` stay `U`, since which one was the female is not recorded.
+
+---
+
+## Request 19 — Strain names, with supplier fields beside them
+
+> keeps strains as just the codes and then add other optional field (bids tables not NWB) for supplier and supplier code
+
+### What happened
+
+- `strain` in `participants.tsv` and `mice.tsv` now holds only the strain name, such as `C57BL/6J`. Two new columns, `strain_supplier` and `strain_supplier_code`, hold the supplier and its catalog code, such as `The Jackson Laboratory` and `000664`.
+- For a line bred in the lab's colony the supplier says so and the code is `n/a`.

@@ -121,6 +121,7 @@ Subjects in `rawbids/` are pairs (MouseDyad-10M) or cohorts (SLAP-2M), so `parti
 | --- | --- | --- |
 | Identity | Animal IDs | None. Cohorts by coat-color counts, and per-day placeholder mice. |
 | Strain | CD-1, bred in the lab's colony | By coat color. Black is C57BL/6J. White is CD-1 or BALB/c, which the records do not tell apart. Agouti is most likely the lab's Esr1-flox line. |
+| Supplier | `strain` holds only the strain name. `strain_supplier` and `strain_supplier_code` hold the supplier and its catalog code. | The same three columns, with `strain_url` in `mice.tsv` linking each supplier's page. |
 | Genotype | Per animal | Wild type, except agouti, most likely Esr1-flox with no Cre cross |
 | Sex | Per animal, in `mice.tsv`. A pair is `U` in `participants.tsv`, since it has no single sex. | A cohort is `O` (other) in `participants.tsv`. Each placeholder mouse in `mice.tsv` is `U` (unknown): one mouse was female and the rest male, and the sessions she is in are not recorded. |
 | Age | Exact, from each date of birth, as ISO 8601 days per session | A range in ISO 8601 weeks per coat color, since the lab has only estimated dates of birth |

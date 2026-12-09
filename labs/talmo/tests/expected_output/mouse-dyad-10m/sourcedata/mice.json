@@ -6,7 +6,13 @@
     "Description": "Binomial species name."
   },
   "strain": {
-    "Description": "Mouse strain. All nine animals were bred in the lab's colony."
+    "Description": "Name of the mouse strain."
+  },
+  "strain_supplier": {
+    "Description": "Supplier of the strain. All nine animals were bred in the lab's colony."
+  },
+  "strain_supplier_code": {
+    "Description": "The supplier's catalog code for the strain. n/a for the lab's own colony."
   },
   "genotype": {
     "Description": "Genotype, as the lab reports it."

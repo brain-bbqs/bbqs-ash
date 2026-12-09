@@ -537,6 +537,8 @@ DYAD_PARTICIPANT_COLUMNS = [
     "participant_id",
     "species",
     "strain",
+    "strain_supplier",
+    "strain_supplier_code",
     "sex",
     "male_id",
     "female_id",
@@ -783,6 +785,8 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         "participant_id": f"sub-{subject}",
         "species": ctx.settings["species"],
         "strain": ctx.dataset["strain"],
+        "strain_supplier": ctx.dataset["strain_supplier"],
+        "strain_supplier_code": ctx.dataset["strain_supplier_code"],
         "sex": ctx.dataset["subject_sex"],
         "male_id": by_sex.get("M", ("", ""))[0],
         "female_id": by_sex.get("F", ("", ""))[0],
@@ -815,7 +819,35 @@ SLAP_SHEET_COLUMNS = [
     "duration",
 ]
 SLAP_SESSION_COLUMNS = ["session_id", "acq_time", "source_session", *SLAP_SHEET_COLUMNS, "age_range", "notes"]
-SLAP_PARTICIPANT_COLUMNS = ["participant_id", "species", "strain", "genotype", "sex", "animals", *SLAP_COAT_COLUMNS]
+SLAP_PARTICIPANT_COLUMNS = [
+    "participant_id",
+    "species",
+    "strain",
+    "strain_supplier",
+    "strain_supplier_code",
+    "genotype",
+    "sex",
+    "animals",
+    *SLAP_COAT_COLUMNS,
+]
+
+
+def strain_fields(groups: list[dict[str, Any]], /) -> dict[str, str]:
+    """Strain name, supplier and supplier code of one or more coat-color groups.
+
+    Within a group, " or " joins the strains its mice may be. Across groups, "; " joins them, in the
+    same order in all three fields.
+    """
+    fields = {
+        column: "; ".join(" or ".join(group[key]) or "n/a" for group in groups)
+        for column, key in (
+            ("strain", "strain"),
+            ("strain_supplier", "supplier"),
+            ("strain_supplier_code", "supplier_code"),
+        )
+    }
+    return fields
+
 
 # (glob inside a camera folder, derivative dataset, desc label, description)
 SLAP_CAMERA_PRODUCTS = [
@@ -977,7 +1009,7 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
     outcome.participant_row = {
         "participant_id": f"sub-{subject}",
         "species": ctx.settings["species"],
-        "strain": "; ".join(group["strain"] for group in present),
+        **strain_fields(present),
         "genotype": "; ".join(dict.fromkeys(group["genotype"] for group in present)),
         "sex": ctx.dataset["subject_sex"],
         "animals": sum(counts.values()),
@@ -1011,8 +1043,14 @@ COLUMN_DESCRIPTIONS = {
     "participant_id": "One row per subject directory.",
     "species": "Binomial species name.",
     "strain": (
-        "Mouse strain or strains of the animals in the subject, as the lab reports them. Where two strains "
-        "are joined by 'or', the lab's records do not tell them apart."
+        "Name of the mouse strain or strains of the animals in the subject. ' or ' joins two strains the "
+        "lab's records do not tell apart, and '; ' separates the coat-color groups of a cohort. Esr1-flox "
+        "is, in the lab's words, the most likely line of the agouti mice."
+    ),
+    "strain_supplier": "Supplier of each strain, in the order of the strain column.",
+    "strain_supplier_code": (
+        "The supplier's catalog code for each strain, in the order of the strain column. n/a for a line "
+        "bred in the lab's colony."
     ),
     "sex": (
         "A subject here is more than one animal and has no single sex. U (unknown) marks a MouseDyad-10M "
@@ -1088,7 +1126,9 @@ MICE_DIRECTORY = "sourcedata"
 DYAD_MICE_COLUMNS = {
     "mouse_id": "Animal ID, as in the lab's subject table and the first part of each track name.",
     "species": "Binomial species name.",
-    "strain": "Mouse strain. All nine animals were bred in the lab's colony.",
+    "strain": "Name of the mouse strain.",
+    "strain_supplier": "Supplier of the strain. All nine animals were bred in the lab's colony.",
+    "strain_supplier_code": "The supplier's catalog code for the strain. n/a for the lab's own colony.",
     "genotype": "Genotype, as the lab reports it.",
     "manipulation": "Experimental manipulation before the recordings, as the lab reports it, or none.",
     "sex": "Sex, from the lab's subject table. It agrees with the track order of every session.",
@@ -1114,9 +1154,14 @@ SLAP_MICE_COLUMNS = {
     "date": "The day the mouse was recorded, YYYY-MM-DD.",
     "coat_color": "Coat color as the lab's session table names it: white, agouti or black.",
     "strain": (
-        "Strain of the coat-color group, as the lab reports it. Black mice are C57BL/6J. White mice are "
-        "CD-1 or BALB/c, which are both albino and which the session table does not tell apart. Agouti "
-        "mice are, in the lab's words, most likely its Esr1-flox line, bred in-house."
+        "Name of the strain of the coat-color group, as the lab reports it. Black mice are C57BL/6J. White "
+        "mice are CD-1 or BALB/c, which are both albino and which the session table does not tell apart. "
+        "Agouti mice are, in the lab's words, most likely its Esr1-flox line."
+    ),
+    "strain_supplier": "Supplier of each strain, in the order of the strain column.",
+    "strain_supplier_code": (
+        "The supplier's catalog code for each strain, in the order of the strain column. n/a for the "
+        "agouti line, which was bred in the lab's colony."
     ),
     "strain_url": (
         "The supplier's page for the strain, as the lab gave it. Two links separated by a space are the two "
@@ -1158,6 +1203,8 @@ def dyad_mice_rows(*, ctx: Context) -> list[dict[str, Any]]:
                 "mouse_id": animal,
                 "species": ctx.settings["species"],
                 "strain": clean_lab_value(row.get("strain")),
+                "strain_supplier": ctx.dataset["strain_supplier"],
+                "strain_supplier_code": ctx.dataset["strain_supplier_code"],
                 "genotype": clean_lab_value(row.get("genotype")),
                 "manipulation": clean_lab_value(row.get("manipulation")),
                 "sex": row.get("sex", ""),
@@ -1189,7 +1236,7 @@ def slap_mice_rows(*, ctx: Context) -> list[dict[str, Any]]:
                     "species": ctx.settings["species"],
                     "date": date,
                     "coat_color": color,
-                    "strain": group["strain"],
+                    **strain_fields([group]),
                     "strain_url": " ".join(group["strain_url"]),
                     "genotype": group["genotype"],
                     "sex": ctx.dataset["mouse_sex"],

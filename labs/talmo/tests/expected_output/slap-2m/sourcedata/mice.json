@@ -12,7 +12,13 @@
     "Description": "Coat color as the lab's session table names it: white, agouti or black."
   },
   "strain": {
-    "Description": "Strain of the coat-color group, as the lab reports it. Black mice are C57BL/6J. White mice are CD-1 or BALB/c, which are both albino and which the session table does not tell apart. Agouti mice are, in the lab's words, most likely its Esr1-flox line, bred in-house."
+    "Description": "Name of the strain of the coat-color group, as the lab reports it. Black mice are C57BL/6J. White mice are CD-1 or BALB/c, which are both albino and which the session table does not tell apart. Agouti mice are, in the lab's words, most likely its Esr1-flox line."
+  },
+  "strain_supplier": {
+    "Description": "Supplier of each strain, in the order of the strain column."
+  },
+  "strain_supplier_code": {
+    "Description": "The supplier's catalog code for each strain, in the order of the strain column. n/a for the agouti line, which was bred in the lab's colony."
   },
   "strain_url": {
     "Description": "The supplier's page for the strain, as the lab gave it. Two links separated by a space are the two strains the white group may be. n/a for the agouti line, which was bred in-house."

@@ -85,6 +85,8 @@ datasets:
     # AAV-flex-taCasp3-TEVp in the PAG. Genotype, manipulation and date of birth are per animal, in
     # the subject table.
     strain: "CD-1"
+    strain_supplier: "bred in the lab's colony"
+    strain_supplier_code: ""
     # A subject is one male and one female, so it has no single sex. The requester chose U, "unknown"
     # in the DANDI vocabulary (Request 18). Each animal's own sex is in sourcedata/mice.tsv.
     subject_sex: "U"
@@ -162,21 +164,29 @@ datasets:
     # age over the recording days, 2022-10-07 to 2022-10-30, from those estimates, widened outward
     # to whole weeks: CD-1 born about 2022-08-01, BALB/c about 2022-08-15 (the white range spans
     # both), agouti about 2022-08-22, C57BL/6J about 2022-07-15.
+    # Each field is a list, with one entry per strain the group may be. `strain` holds only the strain
+    # name. The supplier and its catalog code sit in their own fields.
     coat_groups:
       white:
-        strain: "CD-1 (Charles River 022) or BALB/c (Taconic BALB/cAnNTac)"
+        strain: ["CD-1", "BALB/c"]
+        supplier: ["Charles River", "Taconic Biosciences"]
+        supplier_code: ["022", "BALB/cAnNTac"]
         strain_url:
           - "https://www.criver.com/products-services/find-model/cd-1r-igs-mouse?region=3611"
           - "https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc"
         genotype: "wild type"
         age_range: ["P7W", "P13W"]
       agouti:
-        strain: "Esr1-flox line bred in-house, most likely"
+        strain: ["Esr1-flox"]
+        supplier: ["bred in the lab's colony"]
+        supplier_code: []
         strain_url: []
         genotype: "Esr1-flox, most likely, with no Cre cross"
         age_range: ["P6W", "P10W"]
       black:
-        strain: "C57BL/6J (Jackson 000664)"
+        strain: ["C57BL/6J"]
+        supplier: ["The Jackson Laboratory"]
+        supplier_code: ["000664"]
         strain_url:
           - "https://www.jax.org/strain/000664"
         genotype: "wild type"

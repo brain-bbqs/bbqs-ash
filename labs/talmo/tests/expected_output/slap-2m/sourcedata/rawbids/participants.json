@@ -6,7 +6,13 @@
     "Description": "Binomial species name."
   },
   "strain": {
-    "Description": "Mouse strain or strains of the animals in the subject, as the lab reports them. Where two strains are joined by 'or', the lab's records do not tell them apart."
+    "Description": "Name of the mouse strain or strains of the animals in the subject. ' or ' joins two strains the lab's records do not tell apart, and '; ' separates the coat-color groups of a cohort. Esr1-flox is, in the lab's words, the most likely line of the agouti mice."
+  },
+  "strain_supplier": {
+    "Description": "Supplier of each strain, in the order of the strain column."
+  },
+  "strain_supplier_code": {
+    "Description": "The supplier's catalog code for each strain, in the order of the strain column. n/a for a line bred in the lab's colony."
   },
   "genotype": {
     "Description": "Genotype or genotypes of the animals in the subject, as the lab reports them."
