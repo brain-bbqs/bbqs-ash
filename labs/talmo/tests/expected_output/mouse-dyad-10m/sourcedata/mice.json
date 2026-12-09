@@ -6,10 +6,13 @@
     "Description": "Binomial species name."
   },
   "strain": {
-    "Description": "Mouse strain, from the lab's subject table."
+    "Description": "Mouse strain. All nine animals were bred in the lab's colony."
   },
   "genotype": {
-    "Description": "Genotype as the lab reports it, pending their confirmation with the experimenters."
+    "Description": "Genotype, as the lab reports it."
+  },
+  "manipulation": {
+    "Description": "Experimental manipulation before the recordings, as the lab reports it, or none."
   },
   "sex": {
     "Description": "Sex, from the lab's subject table. It agrees with the track order of every session."
@@ -17,8 +20,14 @@
   "coat_color": {
     "Description": "Coat color, from the lab's subject table."
   },
-  "age": {
-    "Description": "Age. n/a until the lab supplies birth dates."
+  "date_of_birth": {
+    "Description": "Date of birth, as the lab reports it."
+  },
+  "age_first_session": {
+    "Description": "Age on the day of the animal's first session, as an ISO 8601 duration in days."
+  },
+  "age_last_session": {
+    "Description": "Age on the day of the animal's last session, as an ISO 8601 duration in days."
   },
   "session_count": {
     "Description": "Number of sessions the animal is in, from the lab's subject table."

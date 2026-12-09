@@ -30,6 +30,7 @@ import argparse
 import concurrent.futures
 import csv
 import dataclasses
+import datetime
 import json
 import os
 import re
@@ -527,6 +528,8 @@ DYAD_SESSION_COLUMNS = [
     "experimental_code",
     "frame_rate",
     "pose3d_frame_count",
+    "male_age",
+    "female_age",
     "calibration",
     "notes",
 ]
@@ -534,12 +537,15 @@ DYAD_PARTICIPANT_COLUMNS = [
     "participant_id",
     "species",
     "strain",
-    "genotype",
     "sex",
     "male_id",
     "female_id",
-    "male_age",
-    "female_age",
+    "male_genotype",
+    "female_genotype",
+    "male_manipulation",
+    "female_manipulation",
+    "male_date_of_birth",
+    "female_date_of_birth",
 ]
 
 
@@ -550,6 +556,22 @@ def clean_lab_value(value: str | None, /) -> str:
         return ""
     cleaned = text.split(" (")[0].strip()
     return cleaned
+
+
+def iso_age(*, born: str, on: str) -> str:
+    """Age on a day as an ISO 8601 duration in days, the unit DANDI reads without rounding."""
+    days = (datetime.date.fromisoformat(on) - datetime.date.fromisoformat(born)).days
+    age = f"P{days}D"
+    return age
+
+
+def span_age_ranges(ranges: list[list[str]], /) -> str:
+    """The widest ``youngest/oldest`` span over several ISO 8601 week ranges."""
+    if not ranges:
+        return ""
+    weeks = [int(bound[1:-1]) for age_range in ranges for bound in age_range]
+    span = f"P{min(weeks)}W/P{max(weeks)}W"
+    return span
 
 
 def check_against_lab_tables(*, session_id: str, roster: dict[str, Any], animals: list[str], ctx: Context) -> list[str]:
@@ -737,6 +759,8 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         )
         handled.add(detections)
 
+    male = subjects.get(by_sex.get("M", ("", ""))[0], {})
+    female = subjects.get(by_sex.get("F", ("", ""))[0], {})
     outcome.session_row = {
         "session_id": f"ses-{session}",
         "acq_time": acq_time,
@@ -748,6 +772,10 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         "experimental_code": roster["experimental_code"],
         "frame_rate": roster["frame_rate"],
         "pose3d_frame_count": roster["frame_count"],
+        **{
+            f"{who}_age": iso_age(born=row["date_of_birth"], on=acq_time[:10]) if row.get("date_of_birth") else ""
+            for who, row in (("male", male), ("female", female))
+        },
         "calibration": calibration.name,
         "notes": ctx.dataset.get("session_notes", {}).get(session_dir.name, ""),
     }
@@ -755,12 +783,15 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         "participant_id": f"sub-{subject}",
         "species": ctx.settings["species"],
         "strain": ctx.dataset["strain"],
-        "genotype": ctx.dataset.get("genotype", ""),
-        "sex": "n/a",
+        "sex": ctx.dataset["subject_sex"],
         "male_id": by_sex.get("M", ("", ""))[0],
         "female_id": by_sex.get("F", ("", ""))[0],
-        "male_age": clean_lab_value(subjects.get(by_sex.get("M", ("", ""))[0], {}).get("age")),
-        "female_age": clean_lab_value(subjects.get(by_sex.get("F", ("", ""))[0], {}).get("age")),
+        "male_genotype": clean_lab_value(male.get("genotype")),
+        "female_genotype": clean_lab_value(female.get("genotype")),
+        "male_manipulation": clean_lab_value(male.get("manipulation")),
+        "female_manipulation": clean_lab_value(female.get("manipulation")),
+        "male_date_of_birth": male.get("date_of_birth", ""),
+        "female_date_of_birth": female.get("date_of_birth", ""),
     }
     report_leftovers(session_dir=session_dir, handled=handled, outcome=outcome, ctx=ctx)
     write_scans(ctx=ctx, subject=subject, session=session, videos=all_videos, acq_time=acq_time)
@@ -783,9 +814,8 @@ SLAP_SHEET_COLUMNS = [
     "frames",
     "duration",
 ]
-SLAP_SESSION_COLUMNS = ["session_id", "acq_time", "source_session", *SLAP_SHEET_COLUMNS, "animal_ids", "notes"]
+SLAP_SESSION_COLUMNS = ["session_id", "acq_time", "source_session", *SLAP_SHEET_COLUMNS, "age_range", "notes"]
 SLAP_PARTICIPANT_COLUMNS = ["participant_id", "species", "strain", "genotype", "sex", "animals", *SLAP_COAT_COLUMNS]
-SLAP_ANIMAL_IDS_COLUMN = "animal_ids (fill in)"
 
 # (glob inside a camera folder, derivative dataset, desc label, description)
 SLAP_CAMERA_PRODUCTS = [
@@ -933,20 +963,23 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         outcome.warnings.append("Session is not in the master sheet, so its animal counts are unknown")
         sheet_row = {}
     acq_time = iso_from_label(session)
+    present = [
+        ctx.dataset["coat_groups"][column.removesuffix("_mice")] for column in SLAP_COAT_COLUMNS if counts[column]
+    ]
     outcome.session_row = {
         "session_id": f"ses-{session}",
         "acq_time": acq_time,
         "source_session": session_dir.name,
         **{column: sheet_row.get(column, "") for column in SLAP_SHEET_COLUMNS},
-        "animal_ids": ctx.lab_tables.get("sessions", {}).get(session_dir.name, {}).get(SLAP_ANIMAL_IDS_COLUMN, ""),
+        "age_range": span_age_ranges([group["age_range"] for group in present]),
         "notes": ctx.dataset.get("session_notes", {}).get(session_dir.name, ""),
     }
     outcome.participant_row = {
         "participant_id": f"sub-{subject}",
         "species": ctx.settings["species"],
-        "strain": ctx.dataset["strain"],
-        "genotype": ctx.dataset.get("genotype", ""),
-        "sex": "n/a",
+        "strain": "; ".join(group["strain"] for group in present),
+        "genotype": "; ".join(dict.fromkeys(group["genotype"] for group in present)),
+        "sex": ctx.dataset["subject_sex"],
         "animals": sum(counts.values()),
         **counts,
     }
@@ -977,12 +1010,30 @@ LAYOUTS = {
 COLUMN_DESCRIPTIONS = {
     "participant_id": "One row per subject directory.",
     "species": "Binomial species name.",
-    "strain": "Mouse strain or strains, from the lab's dataset card.",
-    "sex": "n/a, since a subject here is more than one animal.",
-    "genotype": "Genotype as the lab reports it, pending their confirmation with the experimenters.",
-    "male_age": "Age of the male. n/a until the lab supplies birth dates.",
-    "female_age": "Age of the female. n/a until the lab supplies birth dates.",
-    "animal_ids": "IDs of the animals in the session. n/a until the lab can recover them.",
+    "strain": (
+        "Mouse strain or strains of the animals in the subject, as the lab reports them. Where two strains "
+        "are joined by 'or', the lab's records do not tell them apart."
+    ),
+    "sex": (
+        "A subject here is more than one animal. O (other) marks a pair of one male and one female. U "
+        "(unknown) is a placeholder for a cohort whose sexes are not recorded per session: the lab reports "
+        "that one SLAP-2M mouse was female and the rest male, without saying which sessions she is in."
+    ),
+    "genotype": "Genotype or genotypes of the animals in the subject, as the lab reports them.",
+    "male_genotype": "Genotype of the male, as the lab reports it.",
+    "female_genotype": "Genotype of the female, as the lab reports it.",
+    "male_manipulation": "Experimental manipulation of the male before the recordings, or none.",
+    "female_manipulation": "Experimental manipulation of the female before the recordings, or none.",
+    "male_date_of_birth": "Date of birth of the male, as the lab reports it.",
+    "female_date_of_birth": "Date of birth of the female, as the lab reports it.",
+    "male_age": "Age of the male on the day of the session, as an ISO 8601 duration in days.",
+    "female_age": "Age of the female on the day of the session, as an ISO 8601 duration in days.",
+    "age_range": (
+        "Age range of the animals in the session, youngest/oldest, as ISO 8601 durations in weeks. It is a "
+        "range because the lab has only estimated dates of birth, and describes the mice as about 10 weeks "
+        "old. It spans the ranges of the strain groups present, each covering that group's estimated age "
+        "over the recording days of 2022-10-07 to 2022-10-30."
+    ),
     "male_id": "Animal ID of the male of the pair.",
     "female_id": "Animal ID of the female of the pair.",
     "male_track_name": "The male's track name in the 3D file, <animal ID>_<number of tail marks>.",
@@ -1036,11 +1087,14 @@ MICE_DIRECTORY = "sourcedata"
 DYAD_MICE_COLUMNS = {
     "mouse_id": "Animal ID, as in the lab's subject table and the first part of each track name.",
     "species": "Binomial species name.",
-    "strain": "Mouse strain, from the lab's subject table.",
-    "genotype": "Genotype as the lab reports it, pending their confirmation with the experimenters.",
+    "strain": "Mouse strain. All nine animals were bred in the lab's colony.",
+    "genotype": "Genotype, as the lab reports it.",
+    "manipulation": "Experimental manipulation before the recordings, as the lab reports it, or none.",
     "sex": "Sex, from the lab's subject table. It agrees with the track order of every session.",
     "coat_color": "Coat color, from the lab's subject table.",
-    "age": "Age. n/a until the lab supplies birth dates.",
+    "date_of_birth": "Date of birth, as the lab reports it.",
+    "age_first_session": "Age on the day of the animal's first session, as an ISO 8601 duration in days.",
+    "age_last_session": "Age on the day of the animal's last session, as an ISO 8601 duration in days.",
     "session_count": "Number of sessions the animal is in, from the lab's subject table.",
     "first_session": "Date of the animal's first session, YYYYMMDD.",
     "last_session": "Date of the animal's last session, YYYYMMDD.",
@@ -1048,44 +1102,63 @@ DYAD_MICE_COLUMNS = {
 
 SLAP_MICE_COLUMNS = {
     "mouse_id": (
-        "A placeholder, not an animal ID. The lab gave the mice no IDs. Each row stands for one mouse of "
-        "one coat color present on one day, named <date><color><number>. Mice were not matched by ID "
-        "across days, so each day's mice are listed separately, and a mouse of the same color on another "
-        "day may be the same animal. The number of rows for a day and color is the largest number of mice "
-        "of that color seen together in one session that day, so it is the fewest mice the sessions "
-        "require, not a count of the animals used."
+        "A placeholder, not an animal ID. The lab gave the mice no IDs and cannot recover which animals "
+        "were in which session. Each row stands for one mouse of one coat color present on one day, named "
+        "<date><color><number>. Mice were not matched by ID across days, so each day's mice are listed "
+        "separately, and a mouse of the same color on another day may be the same animal. The number of "
+        "rows for a day and color is the largest number of mice of that color seen together in one "
+        "session that day, so it is the fewest mice the sessions require, not a count of the animals used."
     ),
     "species": "Binomial species name.",
     "date": "The day the mouse was recorded, YYYY-MM-DD.",
     "coat_color": "Coat color as the lab's session table names it: white, agouti or black.",
     "strain": (
-        "n/a, because no source says which coat color is which strain. The preprint states that the "
-        "collection used eight CD-1 mice (Charles River Strain Code 022), four C57BL/6J mice (Jackson "
-        "Laboratory Strain Number 000664) and four BALB/c mice (Taconic Biosciences BALB/cAnNTac). CD-1 and "
-        "BALB/c are albino and C57BL/6J is black, so those strains give two coat colors, while the lab's "
-        "session table sorts the mice into three: white, agouti and black. None of the three strains is "
-        "agouti. As an inference from coat color and not a statement by the lab, black mice are most "
-        "likely C57BL/6J, and the white and agouti labels most likely separate the two albino strains in "
-        "an order that is not known."
+        "Strain of the coat-color group, as the lab reports it. Black mice are C57BL/6J. White mice are "
+        "CD-1 or BALB/c, which are both albino and which the session table does not tell apart. Agouti "
+        "mice are, in the lab's words, most likely its Esr1-flox line, bred in-house."
     ),
-    "genotype": "Genotype as the lab reports it, pending their confirmation with the experimenters.",
-    "sex": "n/a. Both males and females were used, and the sex of each mouse is not recorded.",
+    "genotype": (
+        "Genotype of the coat-color group, as the lab reports it. The agouti mice are potentially "
+        "Esr1-flox, which has no effect without a Cre cross."
+    ),
+    "sex": (
+        "U (unknown), a placeholder. The lab reports that one mouse was female and the rest male, without "
+        "saying which sessions she is in."
+    ),
+    "age": (
+        "Age range of the coat-color group, youngest/oldest, as ISO 8601 durations in weeks. It is a range "
+        "because the lab has only estimated dates of birth, and describes the mice as about 10 weeks old. "
+        "It covers the group's estimated age over the recording days of 2022-10-07 to 2022-10-30."
+    ),
     "session_count": "Number of sessions that day with at least this many mice of this color.",
 }
+
+
+def session_date(text: str, /) -> str:
+    """``20250827`` becomes ``2025-08-27``."""
+    date = f"{text[0:4]}-{text[4:6]}-{text[6:8]}"
+    return date
 
 
 def dyad_mice_rows(*, ctx: Context) -> list[dict[str, Any]]:
     rows = []
     for animal, row in sorted(ctx.lab_tables.get("subjects", {}).items()):
+        born = row.get("date_of_birth", "")
+        ages = {
+            f"age_{which}_session": iso_age(born=born, on=session_date(row[f"{which}_session"])) if born else ""
+            for which in ("first", "last")
+        }
         rows.append(
             {
                 "mouse_id": animal,
                 "species": ctx.settings["species"],
                 "strain": clean_lab_value(row.get("strain")),
                 "genotype": clean_lab_value(row.get("genotype")),
+                "manipulation": clean_lab_value(row.get("manipulation")),
                 "sex": row.get("sex", ""),
                 "coat_color": clean_lab_value(row.get("coat_color")),
-                "age": clean_lab_value(row.get("age")),
+                "date_of_birth": born,
+                **ages,
                 "session_count": row.get("n_sessions", ""),
                 "first_session": row.get("first_session", ""),
                 "last_session": row.get("last_session", ""),
@@ -1103,6 +1176,7 @@ def slap_mice_rows(*, ctx: Context) -> list[dict[str, Any]]:
             per_day.setdefault((date, column.removesuffix("_mice")), []).append(int(row[column]))
     rows = []
     for (date, color), counts in sorted(per_day.items()):
+        group = ctx.dataset["coat_groups"][color]
         for number in range(1, max(counts) + 1):
             rows.append(
                 {
@@ -1110,9 +1184,10 @@ def slap_mice_rows(*, ctx: Context) -> list[dict[str, Any]]:
                     "species": ctx.settings["species"],
                     "date": date,
                     "coat_color": color,
-                    "strain": "",
-                    "genotype": ctx.dataset.get("genotype", ""),
-                    "sex": "",
+                    "strain": group["strain"],
+                    "genotype": group["genotype"],
+                    "sex": ctx.dataset["subject_sex"],
+                    "age": "/".join(group["age_range"]),
                     "session_count": sum(count >= number for count in counts),
                 }
             )

@@ -100,9 +100,9 @@ The lab sent three tables after the deposit. They are committed beside the conve
 
 | File | Used for |
 | --- | --- |
-| `mousedyad10m_subjects.tsv` | One row per animal. Its `sex` is checked against the track order of every session, and a disagreement fails the session. Its `age` fills `male_age` and `female_age` of `participants.tsv`. |
+| `mousedyad10m_subjects.tsv` | One row per animal: sex, strain, genotype, manipulation, coat color and date of birth. Its `sex` is checked against the track order of every session, and a disagreement fails the session. Its `date_of_birth` gives each animal's age on the day of every session. |
 | `mousedyad10m_sessions_subjects.tsv` | The lab's session to animal map. A session whose 3D file names different tracks is reported. |
-| `slap2m_sessions_animals.tsv` | Its coat-color counts decide each session's subject. Its `animal_ids (fill in)` column fills `animal_ids` of the subject's `sessions.tsv`. |
+| `slap2m_sessions_animals.tsv` | Its coat-color counts decide each session's subject. The lab cannot recover which animals were in which session, so its `animal_ids (fill in)` column stays empty and is not read. |
 
 To backfill, edit the TSV. Empty cells are written `n/a`. The registered dispatch command names each table through `--tables`, so dispatch hashes them and the next cron run reprocesses every session of that dataset. By hand, rerun with `--overwrite`. The converter drops parenthetical remarks from a value and reads a value starting with `UNKNOWN` as missing.
 
@@ -112,8 +112,20 @@ MouseDyad-10M session `20250904_183921` is listed under `excluded_sessions` in `
 
 Subjects in `rawbids/` are pairs (MouseDyad-10M) or cohorts (SLAP-2M), so `participants.tsv` has no row per animal. `sourcedata/mice.tsv`, with its `mice.json`, lists the animals themselves. It is rebuilt from the lab's tables on every run.
 
-- **MouseDyad-10M:** one row per animal, from the lab's subject table: ID, strain, genotype, sex, coat color, age and session counts.
+- **MouseDyad-10M:** one row per animal, from the lab's subject table: ID, strain, genotype, manipulation, sex, coat color, date of birth, age at the first and last session, and session counts. The four males are wild-type CD-1. The five females are Esr1-Cre heterozygotes that received a viral ablation of Esr1+ PAG neurons before the recordings.
 - **SLAP-2M:** the lab gave the mice no IDs and did not match them across days. Each row is a placeholder for one mouse of one coat color on one day, such as `20221007white2`. A day gets as many rows per color as the largest number of mice of that color seen together in one session. That is the fewest mice the sessions require, not a count of the animals used: the table has 14 rows and the lab used 16 mice. A mouse of the same color on another day may be the same animal, as `mice.json` says.
+
+### What is known per animal, and what is a placeholder
+
+| | MouseDyad-10M | SLAP-2M |
+| --- | --- | --- |
+| Identity | Animal IDs | None. Cohorts by coat-color counts, and per-day placeholder mice. |
+| Strain | CD-1, bred in the lab's colony | By coat color. Black is C57BL/6J. White is CD-1 or BALB/c, which the records do not tell apart. Agouti is most likely the lab's Esr1-flox line. |
+| Genotype | Per animal | Wild type, except agouti, most likely Esr1-flox with no Cre cross |
+| Sex | Per animal. A pair is `O` (other) in `participants.tsv`. | `U` (unknown), a placeholder. One mouse was female and the rest male, and the sessions she is in are not recorded. |
+| Age | Exact, from each date of birth, as ISO 8601 days per session | A range in ISO 8601 weeks per coat color, since the lab has only estimated dates of birth |
+
+The SLAP-2M strain groups, genotypes and age ranges are in `coat_groups` of `config.yaml`, with the lab's wording beside them.
 
 ## Sidecars
 
