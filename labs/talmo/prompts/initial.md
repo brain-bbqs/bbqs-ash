@@ -403,3 +403,22 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - `strain` in `participants.tsv` and `mice.tsv` now holds only the strain name, such as `C57BL/6J`. Two new columns, `strain_supplier` and `strain_supplier_code`, hold the supplier and its catalog code, such as `The Jackson Laboratory` and `000664`.
 - For a line bred in the lab's colony the supplier says so and the code is `n/a`.
+
+---
+
+## Request 20 — Check BIDS validity in CI
+
+> does the CI here check if that expected output is BIDS valid?
+
+> well it should recurse down from the study root and refer to BEP047 for both
+
+> but yeah bids validator lets you specify what schema URL to do and BEP PRs mint a schema in their docs
+
+> basically the same way the bids-examples dev-prs works
+
+### What happened
+
+- CI did not check it. It only compared the converter's output with the committed tree.
+- Added `tests/test_bids_validity.py` to this lab and to Kemere. It runs the BIDS validator against the BEP047 schema that the proposal's pull request publishes in its preview docs, as `bids-examples` does.
+- For this lab it finds every dataset below each study root and validates each from its own root. The validator's own `--recursive` flag was tried and not used: it descends only into `derivatives/`, so it never reaches `sourcedata/rawbids/`, and it does not apply the derivative's `.bidsignore`.
+- The preview host is not reachable from the build sandbox, so the tests were run there against a local export of the same pull request, through `BIDS_SCHEMA`.

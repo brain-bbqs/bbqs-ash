@@ -164,6 +164,14 @@ A session is skipped when its `scans.tsv` exists, which is written last. A Mouse
 
 ## Validation
 
+CI checks this on every change. `tests/test_bids_validity.py` runs the BIDS validator on the study root, `sourcedata/rawbids/` and the derivative, each from its own root, and fails on any error. It reads the BEP047 schema from the preview build of the proposal's pull request, the way `bids-examples` does for proposals in development:
+
+```
+https://bids-specification--2231.org.readthedocs.build/en/2231/schema.json
+```
+
+That address follows the pull request as it changes, so a change to the proposal can fail the test without any change here. Set `BIDS_SCHEMA` to validate against another schema, such as a local export where that host cannot be reached.
+
 BEP047 is not in a released BIDS schema, so validate against the schema of the proposal branch. Validate the study root, then each dataset inside it from its own root.
 
 ```bash
