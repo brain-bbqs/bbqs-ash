@@ -308,3 +308,117 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - The mock had three sessions already, but the expected output carried the lab's full tables: 55 and 74 session rows, and a mice table built from all of them. The tests now use cut-down copies under `tests/tables/` with only the rows the mock sessions need.
 - `AGENTS.md` and the scaffold layout contract now say to keep fixtures and expected output to a handful of sessions and rows.
+
+---
+
+## Request 16 — Placeholders so the conversion can ship
+
+> ok just push placeholders (like 'unknown'; 'U' for sex) and generic ranges (like the usual ISO duration for adult mice in weeks) so we can get this done and raise an issue so we don't forget
+
+### What happened
+
+- Before this was built, the lab's answers arrived (Request 17), so most placeholders became real values. The ones that remain are the SLAP-2M sex (`U`), the white mice being "CD-1 or BALB/c", and age ranges in weeks.
+- The tracking issue (66) was updated with what is still a placeholder.
+
+---
+
+## Request 17 — The lab's answers on the animals
+
+> actualyl we just got some info by chance
+>
+>
+> ```
+> MouseDyad10M:
+> Here are the details for the nine mice. All were bred in our lab colony.
+> Age at recording
+> Males (178621, 181321, 181322, 181323): born 2025-04-27, so 17–19 weeks old at recording.
+> Females (164332, 181312, 181313, 181315): born 2025-04-08, so 20–22 weeks old at recording.
+> Female 177397: born 2025-04-15, so 19 weeks old at recording (Aug 27 and 29 only).
+> Genotype and manipulations
+> The four males are wild-type CD-1 mice with no genetic manipulation.
+> The five females are Esr1-Cre heterozygotes on a CD-1 background. All five received AAV-flex-taCasp3-TEVp injections in the PAG to ablate Esr1+ PAG neurons before these recordings. Please describe them as manipulated rather than wild type.
+> ```
+
+> ```
+> SLAP-2M:
+> The agouti are the hardest to track down, apologies but my notes from that fall were by taking photos of the cage numbers so that I’d have time-stamped pics to match to cage cards, and I lost that phone at a bar the following spring, so dates of birth are estimates. There was only a few cages total that I used, mostly littermates, and they were about 10 weeks old at the time.
+> A list of the animals with ID, sex, strain, coat color and age (or DOB) if you have one
+> CD1: Charles River Strain Code 022
+> DOB 8/1/2022
+>
+> C57BL/6J: The Jackson Laboratory Strain Number 000664
+> DOB 7/15/2022
+>
+> Balb/c: https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc
+> DOB 8/15/2022
+>
+> Agouti: (From our lab tech: it’s most likely that you used the esr1-flox line that we originally got from Jessica Tolkuhn’s lab from CSHL a few ago and we were breeding them in-house)
+> DOB 8/22/2022
+>
+>
+> Ideally, which animals were in each session (the sessions are from Oct 7–30, 2022). If that can’t be recovered, the cohort-level numbers are fine.
+> Unfortunately it’ll just have to be cohort-level. There was a single female, and the rest were males. I can look through the 70 vids if needed, I can tell by eye which one is the female, she was much smaller.
+>
+> One thing that doesn’t add up: the sheet has an agouti mouse in 42 of 74 sessions, but CD-1 and BALB/c are white and C57BL/6J is black. Was one of the strains something else, or is “agouti” a label for something other than coat color?
+> See above, 1d
+>
+> Confirmation that they’re all wild type as well
+> Yep correct except for agouti, potentially an esr1 flox, but without a cross there would be no effect
+> ```
+
+> so obviousl use age range not DOB there
+
+> 3 hyperlinks too
+> https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc
+> https://www.jax.org/strain/000664
+> https://www.criver.com/products-services/find-model/cd-1r-igs-mouse?region=3611
+
+### What happened
+
+- **MouseDyad-10M.** The subject table now holds each animal's date of birth, genotype and manipulation. `sessions.tsv` gives each animal's age on the day, in ISO 8601 days. `participants.tsv` and `mice.tsv` describe the females as Esr1-Cre heterozygotes with the PAG ablation, not as wild type. A pair's `sex` is `O`.
+- **SLAP-2M.** Strain and genotype now follow coat color: black is C57BL/6J, agouti is most likely the Esr1-flox line, and white is "CD-1 or BALB/c". This also settles what "agouti" meant. Ages are ranges in ISO 8601 weeks per coat color, not dates of birth, because the lab called its dates estimates. `sex` is the placeholder `U`. The unused `animal_ids` column is gone, since identity stays at cohort level.
+- The ages check out against the lab's own summary: males 122 to 134 days (17 to 19 weeks), females 141 to 153 days (20 to 22 weeks).
+- The three supplier links are in `coat_groups` of `config.yaml` and in a `strain_url` column of the SLAP-2M `mice.tsv`.
+
+---
+
+## Request 18 — Pair sex
+
+> subject sex "U" not "O"
+
+> although for the 'cohort' I guess OK to say "O"
+
+### What happened
+
+- A MouseDyad-10M pair's `sex` in `participants.tsv` is now `U`. Each animal's own sex stays in `sourcedata/mice.tsv`.
+- A SLAP-2M cohort's `sex` is `O`. The placeholder mice in its `mice.tsv` stay `U`, since which one was the female is not recorded.
+
+---
+
+## Request 19 — Strain names, with supplier fields beside them
+
+> keeps strains as just the codes and then add other optional field (bids tables not NWB) for supplier and supplier code
+
+### What happened
+
+- `strain` in `participants.tsv` and `mice.tsv` now holds only the strain name, such as `C57BL/6J`. Two new columns, `strain_supplier` and `strain_supplier_code`, hold the supplier and its catalog code, such as `The Jackson Laboratory` and `000664`.
+- For a line bred in the lab's colony the supplier says so and the code is `n/a`.
+
+---
+
+## Request 20 — Check BIDS validity in CI
+
+> does the CI here check if that expected output is BIDS valid?
+
+> well it should recurse down from the study root and refer to BEP047 for both
+
+> but yeah bids validator lets you specify what schema URL to do and BEP PRs mint a schema in their docs
+
+> basically the same way the bids-examples dev-prs works
+
+### What happened
+
+- CI did not check it. It only compared the converter's output with the committed tree.
+- Added `tests/test_bids_validity.py` to this lab and to Kemere. It runs the BIDS validator against the BEP047 schema that the proposal's pull request publishes in its preview docs, as `bids-examples` does.
+- For this lab it finds every dataset below each study root and validates each from its own root. The validator's own `--recursive` flag was tried and not used: it descends only into `derivatives/`, so it never reaches `sourcedata/rawbids/`, and it does not apply the derivative's `.bidsignore`.
+- The preview host is not reachable from the build sandbox, so the tests were run there against a local export of the same pull request, through `BIDS_SCHEMA`.

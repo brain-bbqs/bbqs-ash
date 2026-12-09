@@ -6,13 +6,19 @@
     "Description": "Binomial species name."
   },
   "strain": {
-    "Description": "Mouse strain or strains, from the lab's dataset card."
+    "Description": "Name of the mouse strain or strains of the animals in the subject. ' or ' joins two strains the lab's records do not tell apart, and '; ' separates the coat-color groups of a cohort. Esr1-flox is, in the lab's words, the most likely line of the agouti mice."
+  },
+  "strain_supplier": {
+    "Description": "Supplier of each strain, in the order of the strain column."
+  },
+  "strain_supplier_code": {
+    "Description": "The supplier's catalog code for each strain, in the order of the strain column. n/a for a line bred in the lab's colony."
   },
   "genotype": {
-    "Description": "Genotype as the lab reports it, pending their confirmation with the experimenters."
+    "Description": "Genotype or genotypes of the animals in the subject, as the lab reports them."
   },
   "sex": {
-    "Description": "n/a, since a subject here is more than one animal."
+    "Description": "A subject here is more than one animal and has no single sex. U (unknown) marks a MouseDyad-10M pair, which is one male and one female. O (other) marks a SLAP-2M cohort: the lab reports that one mouse was female and the rest male, without saying which sessions she is in. Each animal's own sex, where known, is in sourcedata/mice.tsv."
   },
   "animals": {
     "Description": "Number of mice in the arena, from the lab's master sheet."

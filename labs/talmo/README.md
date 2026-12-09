@@ -34,7 +34,7 @@ labs/talmo/
 
 Values marked `PROVISIONAL` in [`code/config.yaml`](code/config.yaml) keep the conversion runnable. Replace them before treating the output as final. [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) lists each one, what it blocks, and what to ask.
 
-The largest gaps are the animals' ages and the animal IDs of SLAP-2M. The lab is collecting both and will send them, to be backfilled through the tables in `code/` (see [`code/README.md`](code/README.md)). The preprint supplied the authors, funding, ethics approvals, recording labs, camera model and housing. It gives no ages.
+The lab has since supplied dates of birth, genotypes and manipulations for MouseDyad-10M, and strains and estimated ages for SLAP-2M. What remains a placeholder is the sex of the SLAP-2M mice (`U`) and their identity, which the lab cannot recover beyond cohort level (see [`code/README.md`](code/README.md)). The preprint supplied the authors, funding, ethics approvals, recording labs, camera model and housing.
 
 ## The environment
 

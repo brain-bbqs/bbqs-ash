@@ -27,12 +27,15 @@ dependencies = [
 test = [
   "pytest>=7",
   "av>=18.1",
+  # Runs the BIDS validator on the expected output (tests/test_bids_validity.py).
+  "bids-validator-deno",
 ]
 # Everything in `test`, plus what tests/generate_fixtures.py needs to rebuild
 # the committed fixtures.
 dev = [
   "pytest>=7",
   "av>=18.1",
+  "bids-validator-deno",
   "numpy",
   "imageio-ffmpeg>=0.4",
 ]

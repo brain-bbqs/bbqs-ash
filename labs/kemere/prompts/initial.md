@@ -252,3 +252,6 @@ found two errors in this lab's output too.
   converter writes it as the offset from the session's earliest recording.
 
 `tests/expected_output/` now validates with no errors.
+
+`tests/test_bids_validity.py` now runs the BIDS validator on `tests/expected_output/` in CI, against the
+BEP047 schema published in the proposal's preview docs.
