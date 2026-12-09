@@ -1015,10 +1015,10 @@ COLUMN_DESCRIPTIONS = {
         "are joined by 'or', the lab's records do not tell them apart."
     ),
     "sex": (
-        "U (unknown), since a subject here is more than one animal and has no single sex. A MouseDyad-10M "
-        "subject is one male and one female, and each animal's sex is in sourcedata/mice.tsv. For SLAP-2M "
-        "it is also a placeholder: the lab reports that one mouse was female and the rest male, without "
-        "saying which sessions she is in."
+        "A subject here is more than one animal and has no single sex. U (unknown) marks a MouseDyad-10M "
+        "pair, which is one male and one female. O (other) marks a SLAP-2M cohort: the lab reports that "
+        "one mouse was female and the rest male, without saying which sessions she is in. Each animal's "
+        "own sex, where known, is in sourcedata/mice.tsv."
     ),
     "genotype": "Genotype or genotypes of the animals in the subject, as the lab reports them.",
     "male_genotype": "Genotype of the male, as the lab reports it.",
@@ -1192,7 +1192,7 @@ def slap_mice_rows(*, ctx: Context) -> list[dict[str, Any]]:
                     "strain": group["strain"],
                     "strain_url": " ".join(group["strain_url"]),
                     "genotype": group["genotype"],
-                    "sex": ctx.dataset["subject_sex"],
+                    "sex": ctx.dataset["mouse_sex"],
                     "age": "/".join(group["age_range"]),
                     "session_count": sum(count >= number for count in counts),
                 }

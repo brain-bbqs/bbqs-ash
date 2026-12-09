@@ -48,12 +48,12 @@ The lab answered most of this on 2026-12-09 (Request 17).
 - **MouseDyad-10M, resolved:** dates of birth for all nine animals, so ages are exact per session. All were bred in the lab's colony. The four males are wild-type CD-1. The five females are Esr1-Cre heterozygotes on a CD-1 background that received AAV-flex-taCasp3-TEVp in the PAG to ablate Esr1+ PAG neurons before the recordings.
 - **SLAP-2M, resolved:** black mice are C57BL/6J. Agouti mice are most likely the lab's Esr1-flox line, bred in-house, with no Cre cross. The other strains are wild type. Identity stays at cohort level, since the lab cannot recover which animals were in which session.
 - **SLAP-2M, placeholders still in the output:**
-  - `sex` is `U`. One mouse was female and the rest male. The lab can tell her by eye in the videos but has not listed her sessions.
+  - `sex` is `U` for every placeholder mouse in `mice.tsv`, and `O` for each cohort. One mouse was female and the rest male. The lab can tell her by eye in the videos but has not listed her sessions.
   - White mice are "CD-1 or BALB/c". Both are albino and the session table does not tell them apart.
   - Ages are ranges in weeks per coat color, from dates of birth the lab called estimates.
   - The agouti strain and genotype carry the lab's "most likely".
 - **Ask the lab:** which sessions the female is in, and whether the white mice of a session can be told apart as CD-1 or BALB/c.
-- **Where it lands:** `coat_groups` and `subject_sex` in `code/config.yaml`, and `code/mousedyad10m_subjects.tsv`. Dispatch hashes both, so an edit reprocesses the dataset.
+- **Where it lands:** `coat_groups`, `subject_sex` and `mouse_sex` in `code/config.yaml`, and `code/mousedyad10m_subjects.tsv`. Dispatch hashes both, so an edit reprocesses the dataset.
 
 ## Implemented, unconfirmed
 

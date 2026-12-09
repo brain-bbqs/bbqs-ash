@@ -181,9 +181,13 @@ datasets:
           - "https://www.jax.org/strain/000664"
         genotype: "wild type"
         age_range: ["P12W", "P16W"]
-    # PLACEHOLDER. Lab reply: "There was a single female, and the rest were males", without saying
-    # which sessions she is in. U is "unknown" in the DANDI vocabulary. Tracked in issue 66.
-    subject_sex: "U"
+    # Lab reply: "There was a single female, and the rest were males", without saying which sessions
+    # she is in. A cohort of several animals has no single sex, and the requester chose O, "other" in
+    # the DANDI vocabulary (Request 18).
+    subject_sex: "O"
+    # PLACEHOLDER. The sex of each placeholder mouse in sourcedata/mice.tsv. U is "unknown". Tracked
+    # in issue 66.
+    mouse_sex: "U"
     lab_tables:
       sessions: "slap2m_sessions_animals.tsv"
     # Preprint, author contributions: "S.N.O. collected the SLAP-2M dataset under the supervision of

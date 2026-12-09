@@ -386,6 +386,9 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 > subject sex "U" not "O"
 
+> although for the 'cohort' I guess OK to say "O"
+
 ### What happened
 
-- A MouseDyad-10M pair's `sex` in `participants.tsv` is now `U`, as for the SLAP-2M cohorts. Each animal's own sex stays in `sourcedata/mice.tsv`.
+- A MouseDyad-10M pair's `sex` in `participants.tsv` is now `U`. Each animal's own sex stays in `sourcedata/mice.tsv`.
+- A SLAP-2M cohort's `sex` is `O`. The placeholder mice in its `mice.tsv` stay `U`, since which one was the female is not recorded.

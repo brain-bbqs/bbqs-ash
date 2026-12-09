@@ -9,7 +9,7 @@
     "Description": "Mouse strain or strains of the animals in the subject, as the lab reports them. Where two strains are joined by 'or', the lab's records do not tell them apart."
   },
   "sex": {
-    "Description": "U (unknown), since a subject here is more than one animal and has no single sex. A MouseDyad-10M subject is one male and one female, and each animal's sex is in sourcedata/mice.tsv. For SLAP-2M it is also a placeholder: the lab reports that one mouse was female and the rest male, without saying which sessions she is in."
+    "Description": "A subject here is more than one animal and has no single sex. U (unknown) marks a MouseDyad-10M pair, which is one male and one female. O (other) marks a SLAP-2M cohort: the lab reports that one mouse was female and the rest male, without saying which sessions she is in. Each animal's own sex, where known, is in sourcedata/mice.tsv."
   },
   "male_id": {
     "Description": "Animal ID of the male of the pair."
