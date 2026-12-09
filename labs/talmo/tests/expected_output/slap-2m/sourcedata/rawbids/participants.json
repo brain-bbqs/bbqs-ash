@@ -12,7 +12,7 @@
     "Description": "Genotype or genotypes of the animals in the subject, as the lab reports them."
   },
   "sex": {
-    "Description": "A subject here is more than one animal. O (other) marks a pair of one male and one female. U (unknown) is a placeholder for a cohort whose sexes are not recorded per session: the lab reports that one SLAP-2M mouse was female and the rest male, without saying which sessions she is in."
+    "Description": "U (unknown), since a subject here is more than one animal and has no single sex. A MouseDyad-10M subject is one male and one female, and each animal's sex is in sourcedata/mice.tsv. For SLAP-2M it is also a placeholder: the lab reports that one mouse was female and the rest male, without saying which sessions she is in."
   },
   "animals": {
     "Description": "Number of mice in the arena, from the lab's master sheet."

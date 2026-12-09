@@ -379,3 +379,13 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - **SLAP-2M.** Strain and genotype now follow coat color: black is C57BL/6J, agouti is most likely the Esr1-flox line, and white is "CD-1 or BALB/c". This also settles what "agouti" meant. Ages are ranges in ISO 8601 weeks per coat color, not dates of birth, because the lab called its dates estimates. `sex` is the placeholder `U`. The unused `animal_ids` column is gone, since identity stays at cohort level.
 - The ages check out against the lab's own summary: males 122 to 134 days (17 to 19 weeks), females 141 to 153 days (20 to 22 weeks).
 - The three supplier links are in `coat_groups` of `config.yaml` and in a `strain_url` column of the SLAP-2M `mice.tsv`.
+
+---
+
+## Request 18 — Pair sex
+
+> subject sex "U" not "O"
+
+### What happened
+
+- A MouseDyad-10M pair's `sex` in `participants.tsv` is now `U`, as for the SLAP-2M cohorts. Each animal's own sex stays in `sourcedata/mice.tsv`.

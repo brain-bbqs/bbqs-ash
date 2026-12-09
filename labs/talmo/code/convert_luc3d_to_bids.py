@@ -1015,9 +1015,10 @@ COLUMN_DESCRIPTIONS = {
         "are joined by 'or', the lab's records do not tell them apart."
     ),
     "sex": (
-        "A subject here is more than one animal. O (other) marks a pair of one male and one female. U "
-        "(unknown) is a placeholder for a cohort whose sexes are not recorded per session: the lab reports "
-        "that one SLAP-2M mouse was female and the rest male, without saying which sessions she is in."
+        "U (unknown), since a subject here is more than one animal and has no single sex. A MouseDyad-10M "
+        "subject is one male and one female, and each animal's sex is in sourcedata/mice.tsv. For SLAP-2M "
+        "it is also a placeholder: the lab reports that one mouse was female and the rest male, without "
+        "saying which sessions she is in."
     ),
     "genotype": "Genotype or genotypes of the animals in the subject, as the lab reports them.",
     "male_genotype": "Genotype of the male, as the lab reports it.",

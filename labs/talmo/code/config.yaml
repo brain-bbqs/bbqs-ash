@@ -85,8 +85,9 @@ datasets:
     # AAV-flex-taCasp3-TEVp in the PAG. Genotype, manipulation and date of birth are per animal, in
     # the subject table.
     strain: "CD-1"
-    # A subject is one male and one female, so neither M nor F. O is "other" in the DANDI vocabulary.
-    subject_sex: "O"
+    # A subject is one male and one female, so it has no single sex. The requester chose U, "unknown"
+    # in the DANDI vocabulary (Request 18). Each animal's own sex is in sourcedata/mice.tsv.
+    subject_sex: "U"
     lab_tables:
       subjects: "mousedyad10m_subjects.tsv"
       sessions: "mousedyad10m_sessions_subjects.tsv"
