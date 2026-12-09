@@ -14,6 +14,9 @@
   "strain": {
     "Description": "Strain of the coat-color group, as the lab reports it. Black mice are C57BL/6J. White mice are CD-1 or BALB/c, which are both albino and which the session table does not tell apart. Agouti mice are, in the lab's words, most likely its Esr1-flox line, bred in-house."
   },
+  "strain_url": {
+    "Description": "The supplier's page for the strain, as the lab gave it. Two links separated by a space are the two strains the white group may be. n/a for the agouti line, which was bred in-house."
+  },
   "genotype": {
     "Description": "Genotype of the coat-color group, as the lab reports it. The agouti mice are potentially Esr1-flox, which has no effect without a Cre cross."
   },

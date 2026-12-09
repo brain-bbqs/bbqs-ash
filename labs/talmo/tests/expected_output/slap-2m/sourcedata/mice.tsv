@@ -1,4 +1,4 @@
-mouse_id	species	date	coat_color	strain	genotype	sex	age	session_count
-20221007black1	Mus musculus	2022-10-07	black	C57BL/6J (Jackson 000664)	wild type	U	P12W/P16W	1
-20221007white1	Mus musculus	2022-10-07	white	CD-1 (Charles River 022) or BALB/c (Taconic BALB/cAnNTac)	wild type	U	P7W/P13W	1
-20221007white2	Mus musculus	2022-10-07	white	CD-1 (Charles River 022) or BALB/c (Taconic BALB/cAnNTac)	wild type	U	P7W/P13W	1
+mouse_id	species	date	coat_color	strain	strain_url	genotype	sex	age	session_count
+20221007black1	Mus musculus	2022-10-07	black	C57BL/6J (Jackson 000664)	https://www.jax.org/strain/000664	wild type	U	P12W/P16W	1
+20221007white1	Mus musculus	2022-10-07	white	CD-1 (Charles River 022) or BALB/c (Taconic BALB/cAnNTac)	https://www.criver.com/products-services/find-model/cd-1r-igs-mouse?region=3611 https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc	wild type	U	P7W/P13W	1
+20221007white2	Mus musculus	2022-10-07	white	CD-1 (Charles River 022) or BALB/c (Taconic BALB/cAnNTac)	https://www.criver.com/products-services/find-model/cd-1r-igs-mouse?region=3611 https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc	wild type	U	P7W/P13W	1

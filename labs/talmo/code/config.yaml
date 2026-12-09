@@ -164,14 +164,20 @@ datasets:
     coat_groups:
       white:
         strain: "CD-1 (Charles River 022) or BALB/c (Taconic BALB/cAnNTac)"
+        strain_url:
+          - "https://www.criver.com/products-services/find-model/cd-1r-igs-mouse?region=3611"
+          - "https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc"
         genotype: "wild type"
         age_range: ["P7W", "P13W"]
       agouti:
         strain: "Esr1-flox line bred in-house, most likely"
+        strain_url: []
         genotype: "Esr1-flox, most likely, with no Cre cross"
         age_range: ["P6W", "P10W"]
       black:
         strain: "C57BL/6J (Jackson 000664)"
+        strain_url:
+          - "https://www.jax.org/strain/000664"
         genotype: "wild type"
         age_range: ["P12W", "P16W"]
     # PLACEHOLDER. Lab reply: "There was a single female, and the rest were males", without saying

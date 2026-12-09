@@ -1117,6 +1117,10 @@ SLAP_MICE_COLUMNS = {
         "CD-1 or BALB/c, which are both albino and which the session table does not tell apart. Agouti "
         "mice are, in the lab's words, most likely its Esr1-flox line, bred in-house."
     ),
+    "strain_url": (
+        "The supplier's page for the strain, as the lab gave it. Two links separated by a space are the two "
+        "strains the white group may be. n/a for the agouti line, which was bred in-house."
+    ),
     "genotype": (
         "Genotype of the coat-color group, as the lab reports it. The agouti mice are potentially "
         "Esr1-flox, which has no effect without a Cre cross."
@@ -1185,6 +1189,7 @@ def slap_mice_rows(*, ctx: Context) -> list[dict[str, Any]]:
                     "date": date,
                     "coat_color": color,
                     "strain": group["strain"],
+                    "strain_url": " ".join(group["strain_url"]),
                     "genotype": group["genotype"],
                     "sex": ctx.dataset["subject_sex"],
                     "age": "/".join(group["age_range"]),

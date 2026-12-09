@@ -368,8 +368,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 > so obviousl use age range not DOB there
 
+> 3 hyperlinks too
+> https://www.taconic.com/products/mouse-rat/standard-strains-and-stocks/balbc
+> https://www.jax.org/strain/000664
+> https://www.criver.com/products-services/find-model/cd-1r-igs-mouse?region=3611
+
 ### What happened
 
 - **MouseDyad-10M.** The subject table now holds each animal's date of birth, genotype and manipulation. `sessions.tsv` gives each animal's age on the day, in ISO 8601 days. `participants.tsv` and `mice.tsv` describe the females as Esr1-Cre heterozygotes with the PAG ablation, not as wild type. A pair's `sex` is `O`.
 - **SLAP-2M.** Strain and genotype now follow coat color: black is C57BL/6J, agouti is most likely the Esr1-flox line, and white is "CD-1 or BALB/c". This also settles what "agouti" meant. Ages are ranges in ISO 8601 weeks per coat color, not dates of birth, because the lab called its dates estimates. `sex` is the placeholder `U`. The unused `animal_ids` column is gone, since identity stays at cohort level.
 - The ages check out against the lab's own summary: males 122 to 134 days (17 to 19 weeks), females 141 to 153 days (20 to 22 weeks).
+- The three supplier links are in `coat_groups` of `config.yaml` and in a `strain_url` column of the SLAP-2M `mice.tsv`.
