@@ -10,8 +10,10 @@ title also names human recordings.
 It converts simultaneous wireless electrophysiology recordings of ferret
 dyads (SpikeGadgets Sprite32 headstages through Trodes) plus five-camera
 behavior video into NWB files. One recording produces two NWB files, one per
-animal, in the DANDI layout, with the session's videos carried unchanged as
-external files. See `code/README.md` for the input layout, the mapping and
+animal, and a third for the camera calibration videos, in the DANDI layout,
+with the session's videos carried unchanged as external files. Ephys and
+behavior video share one clock: the videos are timed by the camera trigger
+pulses the base station recorded (see "Timing" in `code/README.md`). See `code/README.md` for the input layout, the mapping and
 the target NWB structure, and `prompts/initial.md` for the intake and the
 reviewed plan.
 
@@ -20,7 +22,7 @@ reviewed plan.
 ```
 labs/zhang/ferret-hyperscanning/
   code/                 Conversion code
-    _zhang_ferret_hyperscanning_to_nwb.py   one .rec recording -> two per-subject NWB files
+    _zhang_ferret_hyperscanning_to_nwb.py   one .rec recording -> two per-subject NWB files + a calibration NWB
     batch_convert.py                        loops it over an incoming dandiset -- what dispatch drives
     config.yaml                             metadata consumed by the converter (PROVISIONAL values marked)
     session_log.csv                         the lab's session-log sheet, exported and normalized
@@ -48,9 +50,13 @@ output:
 
 - The channel split between the two animals' headstages is assumed
   ([Q8](OPEN_QUESTIONS.md#q8-channel-numbering-per-headstage)).
-- Videos are not yet synchronized to the ephys and start at the recording
-  start ([Q5](OPEN_QUESTIONS.md#q5-temporal-synchronization-protocols),
+- The camera trigger is read from `Controller_Din1`, rising edges, as the
+  data show. The lab has yet to confirm it
+  ([Q5](OPEN_QUESTIONS.md#q5-temporal-synchronization-protocols),
   [Q7](OPEN_QUESTIONS.md#q7-which-digital-input-carries-the-camera-frame-trigger)).
+  Where a camera has fewer frames than pulses, the extra pulses at the end
+  are dropped until the lab says which frames are missing.
+- Calibration videos carry no pulses and stay unsynchronized.
 - Subject and session metadata are placeholders
   ([Q9](OPEN_QUESTIONS.md#q9-subject-and-session-metadata)).
 
@@ -124,17 +130,22 @@ python3 labs/zhang/ferret-hyperscanning/code/batch_convert.py \
 
 ## Tests
 
-`tests/example_raw/` is a synthetic recording: a small Trodes file with two
-32-channel headstages and a frame pulse on a digital input, ten tiny AVI
-files named like the lab's, and a stray file the converter must report. It
+`tests/example_raw/` is a synthetic recording: a small base station Trodes
+file with a camera pulse train on `Controller_Din1`, a merged file per
+32-channel headstage that starts later and, for one animal, skips a few
+timestamps, ten tiny AVI files named like the lab's (the behavior ones with
+as many, fewer and more frames than pulses), and a stray file the converter
+must report. It
 is generated, not lab data, by `tests/generate_fixtures.py`, which also
-writes `tests/expected_output/summary.json`, a structural summary of the two
-NWB files and the placed videos (NWB writes HDF5, which is not byte-stable
+writes `tests/expected_output/summary.json`, a structural summary of the
+three NWB files and the placed videos (NWB writes HDF5, which is not byte-stable
 across library versions, so the golden fixture is the summary rather than
 the files). `test_conversion.py` runs the batch driver over the fixture and
 compares, then checks that a second pass skips the converted recording.
 `test_batch_convert.py` covers the identity rules, video matching,
 session-log lookup, discovery and the skip/overwrite bookkeeping.
+`test_sync.py` covers the packet reader, the session clock, the frame
+alignment and its fallbacks, and the calibration session's naming.
 
 ```bash
 pip install "./labs/zhang/ferret-hyperscanning/envs[test]"

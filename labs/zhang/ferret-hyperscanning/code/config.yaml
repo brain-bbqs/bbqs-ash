@@ -12,6 +12,10 @@ session:
     Ferret hyperscanning, subject {subject} (headstage HS{headstage}) with partner
     {partner} (HS{partner_headstage}): naturalistic behavior of the dyad in an
     open-field box with a toy. {channel_map} channel map.
+  calibration_description_template: >-
+    ChArUco board calibration videos of the five cameras for ferret pair {pair}, filmed before recording
+    session {session}. They were filmed before the acquisition system started, so no trigger pulses timed them
+    and they are not synchronized to the neural recording.
   notes_template: "Pair {pair}. Session log usable data: {usable_data}. Session log notes: {notes}."
   timezone: America/New_York   # PROVISIONAL (Q9). US Eastern fits both the PI's institution and the questionnaire contact; confirm with the lab
   lab: Zhang Lab
@@ -82,8 +86,21 @@ ecephys:
   reference_note: "Reference electrode, 0.5 mm above the other electrodes of its region"
 
 video:
-  # Frame rate and frame count are read from each file's header by NeuroConv's ExternalVideoInterface.
-  starting_time: 0.0   # PROVISIONAL (Q5, Q7). Frame-pulse synchronization is a follow-up; until then every video starts at the recording start
+  # Frame rate and frame count are read from each file's header, as NeuroConv's ExternalVideoInterface reads them.
+  sync:
+    # Q5, Q7: answered by the data, pending lab confirmation. Controller_Din1 is the only input that toggles. It
+    # pulses at the camera rate for exactly as many frames as the videos hold, so frame k is timed by rising edge k.
+    channel: Controller_Din1
+    edge: rising             # rising or falling
+    source: base_station     # base_station (<stem>.rec) or merged (each animal's merged .rec, which carries the same DIO)
+    fallback: merged         # read when the source is missing or has no edges; leave empty for none
+    # When a camera has more pulses than frames: drop the extra pulses at the end (trim_end) or the start
+    # (trim_start), or leave the video on provisional timing (provisional). Fewer pulses than frames always
+    # falls back to provisional timing.
+    on_count_mismatch: trim_end
+    # Starting time (s) of the videos left unsynchronized: the calibration videos, filmed before Trodes started,
+    # and any behavior video whose pulses do not cover its frames.
+    provisional_starting_time: 0.0
   cameras: [14, 46, 58, 67, 68]
 
 session_log:
