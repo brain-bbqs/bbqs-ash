@@ -54,10 +54,10 @@ The runner host itself needs `python3` (to run this orchestrator),
 
 Intended to run unattended on a self-hosted runner via cron
 (see ash-runner's .github/workflows/scheduled_ingest.yml), which calls it
-once per project with --only and runs different projects at the same time.
+once per project with --only and --exact, and runs different projects at the same time.
 Every side effect (download/convert/upload/state write/tracking commit) is
-skippable with --dry-run, and any project can be excluded/selected with
---only.
+skippable with --dry-run, and any project or lab can be excluded/selected
+with --only.
 
 Projects running at the same time stay out of each other's way: a dandiset
 several projects use gets a local copy per project (work_dir), downloads
@@ -1236,6 +1236,17 @@ def convert_session(
     return None
 
 
+def select_projects(projects: list[Project], *, wanted: list[str], exact: bool) -> tuple[list[Project], list[str]]:
+    """The projects --only names, in registry order, and the names that match none.
+
+    A name selects the project with that exact key, or every project of the lab it names unless ``exact``.
+    """
+    selected = [p for p in projects if p.key in wanted or (not exact and p.lab in wanted)]
+    known = {p.key for p in projects} | (set() if exact else {p.lab for p in projects})
+    unknown = sorted(set(wanted) - known)
+    return selected, unknown
+
+
 def refresh_images(projects: list[Project], *, tracking: TrackingDataset, dandi_image: str, dry_run: bool) -> int:
     """Bring every image *projects* run in up to date in the tracking dataset. Returns the exit status."""
     images = [dandi_image] + sorted({p.container_image for p in projects if p.container_image})
@@ -1311,8 +1322,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--only",
         action="append",
         default=None,
-        help="Restrict to this project key (repeatable): a lab name, or '<lab>/<project>' for a lab "
-        "running several projects. Default: all registered projects.",
+        help="Restrict to these projects (repeatable). Takes a project key ('<lab>/<project>', or the lab "
+        "name alone for a lab registered without a project name) or a lab name, which selects every project "
+        "of that lab. Default: all registered projects.",
+    )
+    parser.add_argument(
+        "--exact",
+        action="store_true",
+        help="Match --only against project keys alone, so a lab name selects only the project keyed by it. "
+        "For callers that run one project per call, such as the runner.",
     )
     parser.add_argument(
         "--skip-download",
@@ -1408,11 +1426,9 @@ def main(argv: list[str] | None = None) -> int:
     standardized_id_counts = Counter(p.standardized_dandiset_id for p in projects)
     incoming_id_counts = Counter(p.incoming_dandiset_id for p in projects)
     if args.only:
-        wanted = set(args.only)
-        projects = [p for p in projects if p.key in wanted]
-        missing = wanted - {p.key for p in projects}
-        if missing:
-            log.error("--only named unknown project(s): %s", ", ".join(sorted(missing)))
+        projects, unknown = select_projects(projects, wanted=args.only, exact=args.exact)
+        if unknown:
+            log.error("--only named unknown project(s) or lab(s): %s", ", ".join(unknown))
             return 2
 
     if args.images:
