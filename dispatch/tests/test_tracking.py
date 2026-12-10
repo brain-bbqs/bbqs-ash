@@ -103,3 +103,21 @@ def test_save_state_commits_the_manifest_to_git_only_when_it_changed(tmp_path, c
     assert calls[1][-2:] == ["state/.gitattributes", "state/lab__project.json"]
     assert (tmp_path / "state" / ".gitattributes").read_text() == "* annex.largefiles=nothing\n"
     assert dataset.load_state("lab/project").script_sha256 == "h1"
+
+
+def test_pinned_image_is_used_as_recorded_without_resolving(tmp_path, monkeypatch):
+    write_config(tmp_path, updateurl=PINNED)
+    (tmp_path / "envs").mkdir()
+    (tmp_path / "envs" / "lab-ingest.sif").write_text("sif")
+    monkeypatch.setattr(tracking, "resolve_digest", lambda image, /: pytest.fail("resolved a pinned image"))
+
+    tracked = tracking.TrackingDataset(root=tmp_path, refresh_images=False).image(image=IMAGE, dry_run=False)
+
+    assert tracked == tracking.TrackedImage(name="lab-ingest", path=tmp_path / "envs" / "lab-ingest.sif", url=PINNED)
+
+
+def test_pinned_image_missing_from_the_dataset_is_an_error(tmp_path):
+    write_config(tmp_path, updateurl=PINNED)  # configured, but no local image
+
+    with pytest.raises(tracking.TrackingError, match="--images"):
+        tracking.TrackingDataset(root=tmp_path, refresh_images=False).image(image=IMAGE, dry_run=False)
