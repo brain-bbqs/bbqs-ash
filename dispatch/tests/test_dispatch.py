@@ -926,3 +926,65 @@ def test_main_passes_limit_through_as_max_sessions(tmp_path, monkeypatch):
 
     (kwargs,) = calls
     assert kwargs["max_sessions"] == 1
+
+
+def test_main_counts_shared_dandisets_over_the_whole_registry_even_with_only(tmp_path, monkeypatch):
+    repo_root = make_repo(tmp_path)
+    (repo_root / "dispatch").mkdir()
+    entries = [
+        ("one", "000001", "000002"),
+        ("two", "000001", "000003"),  # shares only the incoming dandiset
+    ]
+    (repo_root / "dispatch" / "projects.json").write_text(
+        json.dumps(
+            {
+                "projects": [
+                    {
+                        "lab": "test-lab",
+                        "project": name,
+                        "incoming_dandiset_id": incoming,
+                        "standardized_dandiset_id": standardized,
+                        "script_path": "labs/test-lab/code/convert.py",
+                        "convert_command": ["python3"],
+                    }
+                    for name, incoming, standardized in entries
+                ]
+            }
+        )
+    )
+    (repo_root / "dispatch" / "sessions.json").write_text(
+        '{"labs": {"test-lab/one": {"include": ["one/*"]}, "test-lab/two": {"include": ["two/*"]}}}'
+    )
+    calls = []
+    monkeypatch.setattr(dispatch, "process_project", lambda project, **kwargs: calls.append(kwargs))
+
+    assert dispatch.main(["--repo-root", str(repo_root), "--only", "test-lab/one", "--reserve", "2", "--dry-run"]) == 0
+
+    (kwargs,) = calls
+    assert kwargs["shared_incoming"] is True
+    assert kwargs["shared_standardized"] is False
+    assert kwargs["reserve_bytes"] == 2 * 10**9
+
+
+def test_main_images_refreshes_only_the_selected_projects_images_and_stops(tmp_path, monkeypatch):
+    repo_root = make_full_repo(tmp_path)
+    refreshed = []
+    monkeypatch.setattr(dispatch, "process_project", lambda project, **kwargs: pytest.fail("processed a project"))
+    monkeypatch.setattr(
+        dispatch.TrackingDataset, "image", lambda self, *, image, dry_run: refreshed.append((image, dry_run))
+    )
+
+    assert dispatch.main(["--repo-root", str(repo_root), "--images", "--dry-run"]) == 0
+
+    assert refreshed == [(dispatch.DEFAULT_DANDI_IMAGE, True)]
+
+
+def test_main_pinned_leaves_the_tracking_dataset_images_as_recorded(tmp_path, monkeypatch):
+    repo_root = make_full_repo(tmp_path)
+    calls = []
+    monkeypatch.setattr(dispatch, "process_project", lambda project, **kwargs: calls.append(kwargs))
+
+    assert dispatch.main(["--repo-root", str(repo_root), "--pinned", "--dry-run"]) == 0
+
+    (kwargs,) = calls
+    assert kwargs["tracking"].refresh_images is False

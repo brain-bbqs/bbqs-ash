@@ -600,3 +600,73 @@ def test_session_has_output(tmp_path, files, outputs, expected):
     found = dispatch.session_has_output(tmp_path, session_id="ses-1", outputs=outputs)
 
     assert found is expected
+
+
+def test_projects_sharing_a_dandiset_keep_their_local_copies_apart(setup, monkeypatch):
+    run, runner, tracking, tmp_path, _ = setup
+    seen = []
+    original = dispatch.clear_dir
+
+    def clear_and_note(directory, /, *, keep_hidden):
+        seen.append(directory)
+        original(directory, keep_hidden=keep_hidden)
+
+    monkeypatch.setattr(dispatch, "clear_dir", clear_and_note)
+    dispatch.process_project(
+        make_project(project="one"),
+        repo_root=tmp_path / "repo",
+        incoming_root=tmp_path / "incoming",
+        standardized_root=tmp_path / "standardized",
+        session_spec=SPEC,
+        tracking=tracking,
+        dandi_image=DANDI_IMAGE,
+        skip_download=False,
+        skip_upload=False,
+        dry_run=False,
+        shared_incoming=True,
+        shared_standardized=True,
+        max_sessions=1,
+    )
+
+    assert set(seen) == {
+        tmp_path / "incoming" / "test-lab__one" / "000001",
+        tmp_path / "standardized" / "test-lab__one" / "000002",
+    }
+    assert ("download", "000001", "raw/ses-new/") in runner.events
+
+
+@pytest.mark.parametrize(
+    ("free", "others", "reserve", "fits"),
+    [
+        (100, [], 0, True),
+        (100, [60], 0, False),  # another project is about to download 60
+        (100, [], 60, False),  # the reserve is kept free
+        (100, [30], 20, True),
+    ],
+)
+def test_disk_budget_counts_other_projects_claims_and_the_reserve(tmp_path, monkeypatch, free, others, reserve, fits):
+    monkeypatch.setattr(dispatch, "free_bytes", lambda path: free)
+    budget = dispatch.DiskBudget(root=tmp_path, reserve_bytes=reserve)
+    for index, size in enumerate(others):
+        assert dispatch.DiskBudget(root=tmp_path).claim(project_key=f"other-{index}", size=0) is None
+        (budget.claims_dir / f"other-{index}.json").write_text(f"{size}\n")
+
+    reason = budget.claim(project_key="lab/project", size=50)
+
+    assert (reason is None) == fits
+    assert (budget.claims_dir / "lab__project.json").exists() == fits
+
+
+def test_disk_budget_ignores_its_own_and_stale_claims_and_releases(tmp_path, monkeypatch):
+    monkeypatch.setattr(dispatch, "free_bytes", lambda path: 100)
+    budget = dispatch.DiskBudget(root=tmp_path)
+    assert budget.claim(project_key="lab", size=90) is None
+    stale = budget.claims_dir / "killed.json"
+    stale.write_text("90\n")
+    old = dispatch.time.time() - dispatch.STALE_CLAIM_SECONDS - 60
+    dispatch.os.utime(stale, (old, old))
+
+    assert budget.claim(project_key="lab", size=90) is None  # its own earlier claim and the stale one don't count
+    budget.release(project_key="lab")
+
+    assert not (budget.claims_dir / "lab.json").exists()

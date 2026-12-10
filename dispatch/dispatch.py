@@ -53,10 +53,17 @@ The runner host itself needs `python3` (to run this orchestrator),
 `apptainer`, `git-annex`, `datalad`, `datalad-container`, and `con-duct`.
 
 Intended to run unattended on a self-hosted runner via cron
-(see ash-runner's .github/workflows/scheduled_ingest.yml). Every
-side effect (download/convert/upload/state write/tracking commit) is
+(see ash-runner's .github/workflows/scheduled_ingest.yml), which calls it
+once per project with --only and runs different projects at the same time.
+Every side effect (download/convert/upload/state write/tracking commit) is
 skippable with --dry-run, and any project can be excluded/selected with
 --only.
+
+Projects running at the same time stay out of each other's way: a dandiset
+several projects use gets a local copy per project (work_dir), downloads
+claim their disk space first (DiskBudget), and image updates happen in a
+separate --images call, so each project's own call can run --pinned in its
+own worktree of the tracking dataset.
 
 --incoming-root/--standardized-root/--tracking default to 'ember-incoming'/
 'ember-standardized'/'ember-tracking' siblings of --repo-root -- no
@@ -78,6 +85,7 @@ resolved anonymously, so only public images are supported for now.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import logging
@@ -105,7 +113,7 @@ from remote import (
     published_sessions,
 )
 from sessions import SessionSpec, discover_sessions, load_session_specs
-from state import IngestState, fingerprint_tree, hash_file, manifest_filename
+from state import IngestState, fingerprint_tree, hash_file, manifest_filename, state_filename
 from tracking import TrackedImage, TrackingDataset, TrackingError
 
 log = logging.getLogger("dispatch")
@@ -265,6 +273,74 @@ def session_has_output(standardized_dir: Path, /, *, session_id: str, outputs: l
 def free_bytes(path: Path, /) -> int:
     free = shutil.disk_usage(path).free
     return free
+
+
+CLAIMS_DIRNAME = ".claims"
+# Older than the longest job GitHub lets a self-hosted runner run (5 days), so
+# a claim this old was left by a job that was killed.
+STALE_CLAIM_SECONDS = 6 * 24 * 3600
+
+
+@dataclass(frozen=True)
+class DiskBudget:
+    """Space a download must leave free, shared by every dispatch writing under one root.
+
+    Each project claims the bytes of the session it is about to download in ``<root>/.claims/<project>``
+    and drops the claim once the session is done. A download goes ahead only when the free space, less the
+    other projects' claims and *reserve_bytes*, still holds it. The claims count what concurrent jobs are
+    about to write, and the reserve leaves room for conversion output, which no claim can predict.
+    """
+
+    root: Path
+    reserve_bytes: int = 0
+
+    @property
+    def claims_dir(self) -> Path:
+        return self.root / CLAIMS_DIRNAME
+
+    def claim(self, *, project_key: str, size: int) -> str | None:
+        """Claim *size* bytes for *project_key*. Returns why not when they do not fit, else None."""
+        self.claims_dir.mkdir(parents=True, exist_ok=True)
+        own = self.claims_dir / state_filename(project_key)
+        with open(self.claims_dir / ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            claimed = self.claimed_by_others(own=own)
+            free = free_bytes(self.root)
+            available = free - claimed - self.reserve_bytes
+            if available < size:
+                reason = (
+                    f"needs {size / 1e9:.1f} GB of disk, {free / 1e9:.1f} GB free, "
+                    f"{claimed / 1e9:.1f} GB claimed by other projects, {self.reserve_bytes / 1e9:.1f} GB reserved"
+                )
+                return reason
+            own.write_text(f"{size}\n")
+        return None
+
+    def release(self, *, project_key: str) -> None:
+        (self.claims_dir / state_filename(project_key)).unlink(missing_ok=True)
+
+    def claimed_by_others(self, *, own: Path) -> int:
+        total = 0
+        now = time.time()
+        for path in self.claims_dir.glob("*.json"):
+            if path == own:
+                continue
+            try:
+                if now - path.stat().st_mtime > STALE_CLAIM_SECONDS:
+                    continue
+                total += int(path.read_text().strip() or 0)
+            except (FileNotFoundError, ValueError):
+                continue
+        return total
+
+
+def work_dir(root: Path, /, *, project: Project, dandiset_id: str, shared: bool) -> Path:
+    """Where a project keeps its local copy of *dandiset_id*: ``<root>/<id>``, or, for a dandiset other
+    projects also use, ``<root>/<project>/<id>``, since a lazy run empties its copy between sessions and
+    projects may run at the same time."""
+    base = root / state_filename(project.key).removesuffix(".json") if shared else root
+    directory = base / dandiset_id
+    return directory
 
 
 def dandi_download_paths(
@@ -705,12 +781,25 @@ def process_project(
     skip_upload: bool,
     dry_run: bool,
     shared_standardized: bool = False,
+    shared_incoming: bool = False,
     ash_commit: str | None = None,
     max_sessions: int | None = None,
     upload_retry: UploadRetry = DEFAULT_UPLOAD_RETRY,
+    reserve_bytes: int = 0,
 ) -> None:
-    incoming_dir = incoming_root / project.incoming_dandiset_id
-    standardized_dir = standardized_root / project.standardized_dandiset_id
+    if skip_download:
+        incoming_dir = incoming_root / project.incoming_dandiset_id
+        standardized_dir = standardized_root / project.standardized_dandiset_id
+    else:
+        incoming_dir = work_dir(
+            incoming_root, project=project, dandiset_id=project.incoming_dandiset_id, shared=shared_incoming
+        )
+        standardized_dir = work_dir(
+            standardized_root,
+            project=project,
+            dandiset_id=project.standardized_dandiset_id,
+            shared=shared_standardized,
+        )
     log.info("=== %s: %s -> %s ===", project.key, project.incoming_dandiset_id, project.standardized_dandiset_id)
 
     script_path = project.script_abspath(repo_root)
@@ -735,7 +824,8 @@ def process_project(
         log.info("[%s] --skip-download set, converting the local copy in one pass", project.key)
         process_local(project, state=state or IngestState(), session_spec=session_spec, **kwargs)
     else:
-        process_lazily(project, state=state, session_spec=session_spec, max_sessions=max_sessions, **kwargs)
+        disk = DiskBudget(root=incoming_root, reserve_bytes=reserve_bytes)
+        process_lazily(project, state=state, session_spec=session_spec, max_sessions=max_sessions, disk=disk, **kwargs)
 
 
 def process_local(
@@ -910,6 +1000,7 @@ def process_lazily(
     ash_commit: str | None,
     max_sessions: int | None,
     upload_retry: UploadRetry,
+    disk: DiskBudget | None = None,
 ) -> None:
     """Find sessions from the archive's asset listing, then download, convert, upload and delete one
     session at a time, so the runner never holds more than one session's data.
@@ -1021,6 +1112,7 @@ def process_lazily(
             dry_run=dry_run,
             current_hash=current_hash,
             ash_commit=ash_commit,
+            disk=disk or DiskBudget(root=incoming_dir.parent),
         )
         if outcome is not None:
             kind, reason = outcome
@@ -1052,6 +1144,7 @@ def convert_session(
     dry_run: bool,
     current_hash: str | None,
     ash_commit: str | None,
+    disk: DiskBudget,
 ) -> tuple[str, str] | None:
     """Download and convert one session, then delete its downloaded inputs. Its output is left for the
     caller to upload.
@@ -1067,9 +1160,8 @@ def convert_session(
         if not state.upload_pending:
             clear_dir(standardized_dir, keep_hidden=True)
         incoming_dir.parent.mkdir(parents=True, exist_ok=True)
-        free = free_bytes(incoming_dir.parent)
-        if free < session.size:
-            reason = f"needs {session.size / 1e9:.1f} GB of disk, {free / 1e9:.1f} GB free"
+        reason = disk.claim(project_key=project.key, size=session.size)
+        if reason is not None:
             log.error("[%s] skipping %s: %s", project.key, session_id, reason)
             return "failed", reason
     try:
@@ -1140,7 +1232,24 @@ def convert_session(
     finally:
         if not dry_run:
             clear_dir(incoming_dir, keep_hidden=False)
+            disk.release(project_key=project.key)
     return None
+
+
+def refresh_images(projects: list[Project], *, tracking: TrackingDataset, dandi_image: str, dry_run: bool) -> int:
+    """Bring every image *projects* run in up to date in the tracking dataset. Returns the exit status."""
+    images = [dandi_image] + sorted({p.container_image for p in projects if p.container_image})
+    failed = []
+    for image in images:
+        try:
+            tracking.image(image=image, dry_run=dry_run)
+        except Exception:
+            log.exception("could not refresh %s", image)
+            failed.append(image)
+    if failed:
+        log.error("failed image(s): %s", ", ".join(failed))
+        return 1
+    return 0
 
 
 def parse_minutes(value: str, /) -> tuple[float, ...]:
@@ -1231,6 +1340,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         f"(default: {','.join(f'{minutes:g}' for minutes in DEFAULT_UPLOAD_BACKOFF_MINUTES)}).",
     )
     parser.add_argument(
+        "--reserve",
+        type=float,
+        default=0.0,
+        help="GB of disk to leave free under --incoming-root beyond what the projects running at the same time "
+        "have claimed for their downloads, as room for conversion output (default: 0).",
+    )
+    parser.add_argument(
+        "--images",
+        action="store_true",
+        help="Only bring the tracking dataset's images for the selected projects up to date, then exit.",
+    )
+    parser.add_argument(
+        "--pinned",
+        action="store_true",
+        help="Use the images exactly as the tracking dataset records them, without checking their tags "
+        "for a newer digest. For a tracking worktree whose images another step keeps current.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Log every action without downloading, converting, uploading, or writing state.",
@@ -1262,7 +1389,7 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", error)
         return 2
 
-    tracking = TrackingDataset(root=args.tracking)
+    tracking = TrackingDataset(root=args.tracking, refresh_images=not args.pinned)
     if not args.dry_run:
         try:
             tracking.check()
@@ -1275,6 +1402,11 @@ def main(argv: list[str] | None = None) -> int:
     sessions_path = args.sessions or (args.repo_root / "dispatch" / "sessions.json")
     projects = load_registry(registry_path)
     session_specs = load_session_specs(sessions_path)
+    # Whether a project shares a dandiset with another decides its manifest
+    # filename (state.manifest_filename) and where its local copies live
+    # (work_dir), so it is counted over the whole registry, before --only.
+    standardized_id_counts = Counter(p.standardized_dandiset_id for p in projects)
+    incoming_id_counts = Counter(p.incoming_dandiset_id for p in projects)
     if args.only:
         wanted = set(args.only)
         projects = [p for p in projects if p.key in wanted]
@@ -1283,10 +1415,9 @@ def main(argv: list[str] | None = None) -> int:
             log.error("--only named unknown project(s): %s", ", ".join(sorted(missing)))
             return 2
 
-    # Whether a project's standardized_dandiset_id is registered more than
-    # once decides its manifest filename (state.manifest_filename) -- only
-    # visible here, with the full registry in hand.
-    standardized_id_counts = Counter(p.standardized_dandiset_id for p in projects)
+    if args.images:
+        status = refresh_images(projects, tracking=tracking, dandi_image=args.dandi_image, dry_run=args.dry_run)
+        return status
 
     failures = []
     for project in projects:
@@ -1308,9 +1439,11 @@ def main(argv: list[str] | None = None) -> int:
                 skip_upload=args.skip_upload,
                 dry_run=args.dry_run,
                 shared_standardized=standardized_id_counts[project.standardized_dandiset_id] > 1,
+                shared_incoming=incoming_id_counts[project.incoming_dandiset_id] > 1,
                 ash_commit=commit,
                 max_sessions=args.limit,
                 upload_retry=upload_retry,
+                reserve_bytes=int(args.reserve * 1e9),
             )
         except Exception:
             log.exception("[%s] failed; continuing with remaining projects", project.key)

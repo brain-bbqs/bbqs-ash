@@ -14,7 +14,7 @@ ASH holds the data ingest pipelines for the BRAIN-BBQS labs, staging raw lab dat
 
 Each lab's codebase is self-contained under `labs/<lab>/` — its own conversion code, tests, Python environment declaration, and Dockerfile — so labs can evolve independently without stepping on each other.
 
-A scheduled self-hosted runner (in [`ash-runner`](https://github.com/brain-bbqs-runners/ash-runner)) periodically calls `dispatch/dispatch.py`, which refreshes a local copy of each lab's incoming dandiset, runs its conversion script on any new sessions, and uploads the standardized output.
+Scheduled self-hosted runners (in [`ash-runner`](https://github.com/brain-bbqs-runners/ash-runner)) periodically call `dispatch/dispatch.py`, which refreshes a local copy of each lab's incoming dandiset, runs its conversion script on any new sessions, and uploads the standardized output. Each project runs as its own job, so projects run side by side, and a project never overlaps itself.
 See `dispatch/README.md` for more details.
 
 ## Layout
