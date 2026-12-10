@@ -3,10 +3,14 @@
 
 Writes ``tests/example_raw/``, a tiny but structurally faithful stand-in for
 one uploaded recording (see ``code/README.md`` for the real layout): a
-synthetic base-station SpikeGadgets ``.rec`` with a camera frame pulse on a
-digital input, one synthetic merged ``.rec`` per animal with its 32-channel
-headstage, plus ten small AVI files named like the
-lab's behavior and calibration videos. Then runs the converter over it and
+synthetic base-station SpikeGadgets ``.rec`` whose ``Controller_Din1`` carries
+a camera trigger pulse train, one synthetic merged ``.rec`` per animal with its
+32-channel headstage and the same DIO, plus ten small AVI files named like the
+lab's behavior and calibration videos. As in the real files, the packets start
+some time after ``timestampAtCreation``, each merged file starts at its own
+timestamp, and one merged file skips a few timestamps. The behavior videos hold
+as many frames as there are pulses, fewer (so pulses are trimmed) and more (so
+the video falls back to provisional timing). Then runs the converter over it and
 writes ``tests/expected_output/summary.json``, the golden structural
 summary the integration test compares against.
 
@@ -61,17 +65,44 @@ CALIBRATION_STAMPS = {
 }
 # 2026-04-01T13:04:19-04:00, matching the basename, as Trodes stores it (ms since the epoch).
 SYSTEM_TIME_AT_CREATION_MS = 1775063059000
+TIMESTAMP_AT_CREATION = 1000
 SAMPLING_RATE = 20000
 CHANNELS_PER_CHIP = 32
-PACKET_COUNT = 200
-FRAME_PERIOD_PACKETS = 667
-VIDEO_FRAMES = {"video": 6, "calibration": 3}
+PACKET_COUNT = 300
+BASE_FIRST_TIMESTAMP = 3000
+MERGED_FIRST_TIMESTAMPS = {"0236HS3": 3040, "0237HS4": 3050}
+MERGED_PACKET_COUNT = 240
+# (packet index, timestamps skipped there) per merged file.
+MERGED_GAPS = {"0236HS3": (100, 3)}
+PULSE_FIRST_TIMESTAMP = 3010
+PULSE_PERIOD = 25
+PULSE_WIDTH = 2
+VIDEO_FRAMES = {14: 12, 46: 10, 58: 10, 67: 11, 68: 14}
+CALIBRATION_FRAMES = 3
 FRAME_WIDTH = 16
 FRAME_HEIGHT = 12
 
 
-def write_synthetic_rec(path, /, *, chip_count, seed):
-    """A minimal Trodes file: XML configuration, then fixed-size packets neo can parse."""
+def din1_level(timestamp, /):
+    since_first = timestamp - PULSE_FIRST_TIMESTAMP
+    level = int(since_first >= 0 and since_first % PULSE_PERIOD < PULSE_WIDTH)
+    return level
+
+
+def packet_timestamps(*, first, count, gap=None):
+    timestamps = numpy.arange(first, first + count, dtype=numpy.int64)
+    if gap is not None:
+        index, skipped = gap
+        timestamps[index:] += skipped
+    return timestamps
+
+
+def write_synthetic_rec(path, /, *, chip_count, timestamps, seed):
+    """A minimal Trodes file: XML configuration, then fixed-size packets laid out as the real files are.
+
+    Each packet is the 0x55 sync byte, the Controller_DIO byte, the 8 Multiplexed bytes, the 8 SysClock bytes,
+    the uint32 timestamp and the int16 channels.
+    """
     trodes = []
     for chip in range(chip_count):
         channels = "".join(
@@ -79,12 +110,18 @@ def write_synthetic_rec(path, /, *, chip_count, seed):
         )
         trodes.append(f'<SpikeNTrode id="{chip + 1}" spikeScalingToUv="0.195">{channels}</SpikeNTrode>')
     channel_count = CHANNELS_PER_CHIP * chip_count
+    digital = "".join(
+        f'<Channel id="Controller_Din{bit + 1}" dataType="digital" startByte="0" bit="{bit}" input="1"/>'
+        for bit in range(8)
+    )
     header = (
         "<Configuration>\n"
-        f'<GlobalConfiguration systemTimeAtCreation="{SYSTEM_TIME_AT_CREATION_MS}" timestampAtCreation="0" '
-        f'filePrefix="{REC_STEM}"/>\n'
+        f'<GlobalConfiguration systemTimeAtCreation="       {SYSTEM_TIME_AT_CREATION_MS}" '
+        f'timestampAtCreation="{TIMESTAMP_AT_CREATION}" filePrefix="{REC_STEM}"/>\n'
         f'<HardwareConfiguration samplingRate="{SAMPLING_RATE}" numChannels="{channel_count}">\n'
-        '<Device name="ECU" numBytes="4"><Channel id="Din1" dataType="digital" startByte="0" bit="0"/></Device>\n'
+        f'<Device name="Controller_DIO" numBytes="1" available="1">{digital}</Device>\n'
+        '<Device name="Multiplexed" numBytes="8" available="1"/>\n'
+        '<Device name="SysClock" numBytes="8" available="1"/>\n'
         "</HardwareConfiguration>\n"
         f'<SpikeConfiguration device="intan" chanPerChip="{CHANNELS_PER_CHIP}">{"".join(trodes)}</SpikeConfiguration>\n'
         "</Configuration>\n"
@@ -92,10 +129,12 @@ def write_synthetic_rec(path, /, *, chip_count, seed):
     rng = numpy.random.default_rng(seed)
     with open(path, "wb") as handle:
         handle.write(header.encode())
-        for index in range(PACKET_COUNT):
+        for timestamp in timestamps:
             handle.write(b"\x55")
-            handle.write(struct.pack("<I", 1 if index % FRAME_PERIOD_PACKETS == 0 else 0))
-            handle.write(struct.pack("<I", index))
+            handle.write(struct.pack("<B", din1_level(int(timestamp))))
+            handle.write(bytes(8))
+            handle.write(struct.pack("<q", SYSTEM_TIME_AT_CREATION_MS * 1_000_000))
+            handle.write(struct.pack("<I", int(timestamp)))
             handle.write(rng.integers(-2000, 2000, channel_count, dtype="<i2").tobytes())
 
 
@@ -120,16 +159,28 @@ def build_example_raw():
     date_dir = EXAMPLE_RAW / batch_convert.RAW_SUBTREE / PAIR / DATE_DIRNAME
     rec_dir = date_dir / f"{REC_STEM}.rec"
     rec_dir.mkdir(parents=True)
-    write_synthetic_rec(rec_dir / f"{REC_STEM}.rec", chip_count=0, seed=0)
+    write_synthetic_rec(
+        rec_dir / f"{REC_STEM}.rec",
+        chip_count=0,
+        timestamps=packet_timestamps(first=BASE_FIRST_TIMESTAMP, count=PACKET_COUNT),
+        seed=0,
+    )
     for seed, tag in enumerate(HEADSTAGE_TAGS, start=1):
         (rec_dir / tag).mkdir()
-        write_synthetic_rec(rec_dir / tag / f"{REC_STEM}_{tag}_merged.rec", chip_count=1, seed=seed)
+        write_synthetic_rec(
+            rec_dir / tag / f"{REC_STEM}_{tag}_merged.rec",
+            chip_count=1,
+            timestamps=packet_timestamps(
+                first=MERGED_FIRST_TIMESTAMPS[tag], count=MERGED_PACKET_COUNT, gap=MERGED_GAPS.get(tag)
+            ),
+            seed=seed,
+        )
     videos_dir = date_dir / "Videos"
     videos_dir.mkdir()
     for camera in CAMERAS:
-        write_synthetic_avi(videos_dir / f"cam{camera}-{VIDEO_STAMPS[camera]}-0000.avi", frames=VIDEO_FRAMES["video"])
+        write_synthetic_avi(videos_dir / f"cam{camera}-{VIDEO_STAMPS[camera]}-0000.avi", frames=VIDEO_FRAMES[camera])
         write_synthetic_avi(
-            videos_dir / f"cam{camera}-cal-{CALIBRATION_STAMPS[camera]}-0000.avi", frames=VIDEO_FRAMES["calibration"]
+            videos_dir / f"cam{camera}-cal-{CALIBRATION_STAMPS[camera]}-0000.avi", frames=CALIBRATION_FRAMES
         )
     (videos_dir / "notes.txt").write_text("stray file the converter must report and ignore\n")
 

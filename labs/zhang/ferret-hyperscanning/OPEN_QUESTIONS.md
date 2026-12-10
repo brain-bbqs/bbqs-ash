@@ -13,39 +13,18 @@ with a pointer to the change.
 
 | # | Question | Status | Blocks |
 | --- | --- | --- | --- |
-| [Q5](#q5-temporal-synchronization-protocols) | Request information regarding temporal synchronization protocols | Deferred to the sync follow-up | Video timing |
-| [Q7](#q7-which-digital-input-carries-the-camera-frame-trigger) | Which digital input carries the camera frame trigger? | Deferred to the sync follow-up | Video timing |
+| [Q5](#q5-temporal-synchronization-protocols) | Request information regarding temporal synchronization protocols | Answered by the data, awaiting lab confirmation | Video timing, ephys gaps |
+| [Q7](#q7-which-digital-input-carries-the-camera-frame-trigger) | Which digital input carries the camera frame trigger? | Answered by the data, awaiting lab confirmation | Video timing |
 | [Q8](#q8-channel-numbering-per-headstage) | How are channels split between the two headstages? | Deferred | Correct ephys in every file |
 | [Q9](#q9-subject-and-session-metadata) | Sex, age, experimenters, institution, timezone | Deferred | DANDI-ready metadata |
 | [Q10](#q10-electrodes) | Electrode type, geometry, coordinates, filtering, references | Deferred | Electrode table detail |
 | [Q11](#q11-accelerometer) | Accelerometer units and real sample rate | Deferred | Accelerometer stream |
 | [Q12](#q12-session-log-as-an-input) | Session log as a committed CSV, and its parsing rules | Implemented as proposed, unconfirmed | Channel map selection, notes |
 | [Q14](#q14-sessions-to-exclude) | Should sessions without usable data be excluded? | Deferred, all converted | Which sessions publish |
-| [Q15](#q15-calibration-videos) | Calibration videos in the NWB or as plain assets? | Implemented as proposed, unconfirmed | Calibration video placement |
 | [Q16](#q16-investigate-video-transcoding) | Investigate video transcoding | Deferred to a follow-up | Video size and format |
 | [Q17](#q17-implement-multisubject) | Implement multisubject | Deferred to a follow-up | One file linking each session's pair |
 
 ## Deferred to follow-ups
-
-### Q5. Temporal synchronization protocols
-
-- **Ask the lab:** request information regarding temporal synchronization
-  protocols.
-- **Current handling:** every video starts at the recording start,
-  `video.starting_time` in `code/config.yaml`, marked `PROVISIONAL`.
-
-### Q7. Which digital input carries the camera frame trigger?
-
-The lab says one digital input pulses once per camera frame, with all five
-cameras triggered together.
-
-- **Ask the lab:** which digital input channel, and is each camera's first frame the
-  first pulse?
-- **Follow-up work:** neo's SpikeGadgets reader does not expose the digital
-  inputs, so this needs a small packet reader of our own. The rising edges
-  become each video's `timestamps`, checked against the frame count. The
-  converter can pick the channel pulsing near 30 Hz, but the channel should
-  still be confirmed.
 
 ### Q8. Channel numbering per headstage
 
@@ -86,7 +65,8 @@ cameras triggered together.
   questionnaire says 20 kHz, while SpikeGadgets headstage sensors are
   usually interleaved at a much lower rate.
 - **Follow-up work:** neo skips the headstage sensor block too, so this
-  shares the packet reader with Q7. It will become
+  can extend the converter's own packet reader (`read_trodes_file`), which
+  already reads the digital inputs for Q7. It will become
   `acquisition/HeadstageAccelerometer`.
 
 ### Q14. Sessions to exclude
@@ -127,13 +107,46 @@ notes.
   hour below 8 were read as afternoon.
 - **Ask the lab:** confirm both parsing rules.
 
-### Q15. Calibration videos
+## Answered by the data, awaiting lab confirmation
 
-- **Current handling:** the calibration videos are in the NWB as
-  `CalibrationVideoCam<NN>`, starting at zero until Q5 and Q7 give them
-  their real, earlier start times.
-- **Ask the requester:** confirm that placement, as opposed to plain assets
-  without an NWB reference.
+Both are asked on [issue #62](https://github.com/brain-bbqs/bbqs-ash/issues/62).
+
+### Q5. Temporal synchronization protocols
+
+- **Ask the lab:** request information regarding temporal synchronization
+  protocols.
+- **What the data show:** Trodes stamps every packet with a 20 kHz count.
+  The base station header gives the count at creation
+  (`timestampAtCreation`) and its wall-clock time (`systemTimeAtCreation`).
+  The merged files start 276 to 579 s after that count, each animal's at a
+  slightly different timestamp, and skip or repeat a few timestamps.
+  Session_2 of 04.28 skips one sample and repeats one about 100 ms later,
+  hundreds of times per file. 03.26 is missing 257 and 1866 samples.
+- **Current handling:** every time is seconds from `timestampAtCreation`,
+  which is `session_start_time`. The ephys keeps each merged file's own
+  timestamps, gaps unfilled and repeats kept (see "Timing" in
+  `code/README.md`).
+- **Still to confirm:** what causes the gaps and repeats, wireless packet
+  loss or the datalogger merge, and whether they should be filled.
+
+### Q7. Which digital input carries the camera frame trigger?
+
+The lab says one digital input pulses once per camera frame, with all five
+cameras triggered together.
+
+- **What the data show:** `Controller_Din1` is the only input that toggles.
+  It pulses at about 29.956 Hz (33.38 ms apart, about 1.05 ms wide) with no
+  gaps. On 03.26 it pulses 38922 times for 38922 frames per camera. On
+  04.28 it pulses 57509 times for 57506 frames. On 04.28 Session_2 it pulses
+  37264 times for 37137 to 37142 frames, differing per camera.
+- **Current handling:** frame k of every camera takes the time of rising
+  edge k of `Controller_Din1` in the base station file (`video.sync` in
+  `code/config.yaml`). Extra pulses at the end are dropped with a warning.
+  A video with fewer pulses than frames keeps a provisional start.
+- **Ask the lab:** confirm `Controller_Din1` and exposure on the rising
+  edge. Were frames dropped where a camera has fewer frames than pulses, or
+  did the cameras stop at different times? Does SpinView log dropped
+  frames? Is each camera's frame 0 the first pulse?
 
 ## Resolved
 
@@ -143,3 +156,4 @@ notes.
 | Q3 | Data standard | NWB, one file per subject per session, DANDI layout | Request 2 |
 | Q4 | Video handling | Keep the AVIs unchanged as external files, transcode later | Request 2 |
 | Q13 | Layout of days with two recordings of one pair | Each recording sits with its own `Videos/` in a `Session_1/`, `Session_2/` (or `Session1/`, `Session2/`) folder of the date folder, 22 recordings over 11 days. `batch_convert.discover_recordings` reads them | Request 13 |
+| Q15 | Calibration videos in the NWB or as plain assets? | In a separate NWB per recording, as a session of the host animal (`<label>calibration`), unsynchronized since no pulses were recorded | Request 15 |

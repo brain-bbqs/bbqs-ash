@@ -11,9 +11,10 @@ Trodes file of the same name, which has no ephys, and one subdirectory per
 animal with the Trodes file that merges in that animal's datalogger ephys.
 It shares a sibling `Videos/`
 directory with any other recording made on the same day. The converter
-writes two NWB files per recording, one per animal, and places the
-session's videos next to the lower-numbered animal's file so both files can
-reference them by relative path.
+writes two NWB files per recording, one per animal, and a third holding the
+calibration videos as a session of their own. It places the session's videos
+next to the lower-numbered animal's file so every file can reference them by
+relative path.
 
 Each file is assembled by a NeuroConv `ConverterPipe`. The ephys goes
 through `SpikeGadgetsRecordingInterface`, which reads the `trodes` stream
@@ -24,6 +25,43 @@ frame rate and frame count from the file header and links the camera
 device. That interface stores the absolute path it read the file from, so
 the converter rewrites each `external_file` to be relative to the NWB file
 before writing, which is what DANDI resolves after upload.
+
+## Timing
+
+Every time in the output is on one clock. Trodes stamps each packet with a
+20 kHz sample count, and the base station header gives the count at file
+creation (`timestampAtCreation`) and its wall-clock time
+(`systemTimeAtCreation`). The latter is `session_start_time`, so a time in
+the NWB is `(timestamp - timestampAtCreation) / samplingRate` seconds.
+
+- **Ephys.** neo's SpikeGadgets reader puts the first packet of the merged
+  file at 0 s. In the real files that packet comes 276 to 579 s after
+  `timestampAtCreation`, and the two animals' merged files start a few
+  samples apart. The converter reads the merged file's own timestamp column
+  through a memory map, block by block. Without gaps or repeats the series
+  keeps a `starting_time` and the header rate. With any, the
+  `ElectricalSeries` stores each sample's timestamp. Gaps are left unfilled
+  and a repeated timestamp is kept as recorded, so every sample keeps the
+  time Trodes gave it. A timestamp that steps backwards fails the recording.
+  The series description says which case applied and how many samples were
+  skipped or repeated.
+- **Behavior videos.** `Controller_Din1` carries the camera trigger. The
+  reader builds the packet layout from `<HardwareConfiguration>` (sync byte,
+  each device's `numBytes` in order, the uint32 timestamp, the channels),
+  checks every sync byte, and returns the timestamps of the rising edges. It
+  reads the base station file and falls back to a merged file, which
+  carries the same DIO. Frame k of every camera takes the time of edge k.
+  Extra edges at the end are dropped with a warning (`on_count_mismatch`).
+  Fewer edges than frames, or none, leaves that video on the provisional
+  `starting_time` and header rate. The frame count is the one NeuroConv
+  reads from the video header, so the trimmed timestamps match the count
+  NeuroConv checks them against. Each `ImageSeries` description and the
+  batch log give the pulse count, frame count, pulses trimmed and the method.
+- **Calibration videos** were filmed before Trodes started, so no pulses
+  time them. They keep the provisional `starting_time` and header rate in
+  their own file, described as not synchronized.
+- The video filenames' timestamps do not match the pulses and are used only
+  to pick the nearest video per camera.
 
 ## Input layout
 
@@ -76,16 +114,18 @@ https://github.com/brain-bbqs/bbqs-ash/issues/62.
 
 | Source | Output |
 | --- | --- |
-| `<rec>.rec/` directory | One session, two files: `sub-0236/sub-0236_ses-20260401T130419_behavior+ecephys.nwb` and `sub-0237/sub-0237_ses-20260401T130419_behavior+ecephys.nwb` |
-| Base-station `.rec` XML header | `session_start_time` from `systemTimeAtCreation` in the configured timezone (falls back to the basename's timestamp) |
+| `<rec>.rec/` directory | One session, two files: `sub-0236/sub-0236_ses-20260401T130419_behavior+ecephys.nwb` and `sub-0237/sub-0237_ses-20260401T130419_behavior+ecephys.nwb`, plus the calibration session `sub-0236/sub-0236_ses-20260401T130419calibration_image.nwb` |
+| Base-station `.rec` XML header | `session_start_time` from `systemTimeAtCreation` in the configured timezone (falls back to the basename's timestamp), and time 0 at `timestampAtCreation` |
 | `<A>HS<n>/<stem>_<A>HS<n>_merged.rec` ephys packets | Animal A's `acquisition/ElectricalSeries`, its 32 channels, int16 with the header's `spikeScalingToUv` as `conversion`. Sampling rate and per-channel gain from that file's header |
-| `.rec` digital inputs and headstage sensor block | Not read yet. Frame-pulse sync and the accelerometer are follow-ups |
+| Merged `.rec` packet timestamps | The `ElectricalSeries` start, or its per-sample timestamps when they skip or repeat (see Timing) |
+| Base-station `.rec` `Controller_Din1` rising edges | Each behavior video's frame times (see Timing) |
+| Other digital inputs and the headstage sensor block | Not read yet. The accelerometer is a follow-up |
 | `<rec>.trodesComments` | Not read yet. Human-interference intervals are a follow-up once the lab says where the comments live |
-| `Videos/cam<NN>-<ts>-0000.avi` | `acquisition/BehaviorVideoCam<NN>` via NeuroConv's `ExternalVideoInterface` (external `ImageSeries`, rate and frame count from the file header, `starting_time` 0.0 PROVISIONAL), file placed as `sub-<host>/sub-<host>_ses-<label>_cam<NN>_video.avi` |
-| `Videos/cam<NN>-cal-<ts>-0000.avi` | `acquisition/CalibrationVideoCam<NN>` (same shape), file placed as `..._cam<NN>_calibration.avi` |
+| `Videos/cam<NN>-<ts>-0000.avi` | `acquisition/BehaviorVideoCam<NN>` via NeuroConv's `ExternalVideoInterface` (external `ImageSeries`, frame count from the file header, one timestamp per frame from the trigger pulses), file placed as `sub-<host>/sub-<host>_ses-<label>_cam<NN>_video.avi` |
+| `Videos/cam<NN>-cal-<ts>-0000.avi` | `acquisition/CalibrationVideoCam<NN>` of the calibration NWB (`starting_time` 0.0 and header rate, unsynchronized), file placed as `..._cam<NN>_calibration.avi` |
 | `session_log.csv` row (pair and date, nearest start time) | Belly-up flag selects the channel map; usable-data text and notes land in `notes` |
 | `config.yaml` `corrections` | The animals, headstages and merged files of each recording it lists. Its reason is appended to `notes` |
-| `config.yaml` | Everything else: lab, institution, subjects, devices, regions, channel maps, video rate |
+| `config.yaml` | Everything else: lab, institution, subjects, devices, regions, channel maps, video sync settings |
 | Anything else in a session | Reported and left alone |
 
 ## Output structure
@@ -94,6 +134,7 @@ https://github.com/brain-bbqs/bbqs-ash/issues/62.
 <standardized>/
   sub-0236/
     sub-0236_ses-20260401T130419_behavior+ecephys.nwb
+    sub-0236_ses-20260401T130419calibration_image.nwb
     sub-0236_ses-20260401T130419_cam14_video.avi
     sub-0236_ses-20260401T130419_cam14_calibration.avi
     ... (cam46, cam58, cam67, cam68 likewise)
@@ -102,7 +143,7 @@ https://github.com/brain-bbqs/bbqs-ash/issues/62.
       (its ImageSeries point at ../sub-0236/...)
 ```
 
-Each NWB file:
+Each animal's NWB file:
 
 ```
 session_start_time         from the Trodes header, timezone PROVISIONAL
@@ -117,10 +158,25 @@ general/
     electrode_groups/      PMC (premotor cortex), PPC (posterior parietal cortex)
     electrodes             32 rows: group_name, location, channel_name, headstage_channel, reference_electrode
 acquisition/
-  ElectricalSeries         N x 32 int16 at 20 kHz
-  BehaviorVideoCam<NN>     ImageSeries, external, x5
-  CalibrationVideoCam<NN>  ImageSeries, external, x5
+  ElectricalSeries         N x 32 int16 at 20 kHz, starting_time or timestamps on the session clock
+  BehaviorVideoCam<NN>     ImageSeries, external, one timestamp per frame from the trigger pulses, x5
 ```
+
+The calibration NWB, under the host subject:
+
+```
+session_start_time         the earliest calibration video's filename stamp, in the configured timezone
+session_description        "ChArUco board calibration videos of the five cameras for ferret pair 0236-0237, ..."
+session_id                 20260401T130419calibration
+identifier                 zhang-ferret-hyperscanning-20260401T130419calibration-sub-0236
+general/                   the host's subject, lab, institution, BlackflyS_cam<NN> x5
+acquisition/
+  CalibrationVideoCam<NN>  ImageSeries, external, starting_time 0.0 and header rate, unsynchronized, x5
+```
+
+The filename stamp is the only record of when the calibration was filmed,
+and the label is the recording's with `calibration` appended, which is
+alphanumeric and is the name `dandi organize` gives the file.
 
 Videos are hard-linked into the standardized tree when it shares a
 filesystem with the incoming tree, copied otherwise.
@@ -146,7 +202,7 @@ Each lives in one function of `_zhang_ferret_hyperscanning_to_nwb.py`:
 - **Video matching** (`match_videos`): per camera and kind, the file whose
   timestamp is nearest the recording's.
 - **Host subject** (`RecordingIdentity.host_subject`): the lower animal id
-  holds the shared video files.
+  holds the shared video files and the calibration NWB.
 
 ## Running it by hand
 

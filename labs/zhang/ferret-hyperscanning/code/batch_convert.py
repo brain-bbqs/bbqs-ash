@@ -7,10 +7,12 @@ Discovers every recording directory under an incoming dandiset::
     <input>/sourcedata/raw/Ferret_Hyperscanning/<pair>/<MM.DD.YYYY>/Session_<N>/<rec>.rec/
 
 and runs ``_zhang_ferret_hyperscanning_to_nwb.convert_session`` on each,
-writing two NWB files per recording (one per animal) plus the session's
-videos into the DANDI layout described in ``code/README.md``.
+writing two NWB files per recording (one per animal), a third holding its
+calibration videos, and the session's videos into the DANDI layout described
+in ``code/README.md``. Each video's pulse count, frame count, trimmed pulses
+and timing method are printed to the batch log.
 
-A recording whose two NWB files already exist is skipped unless
+A recording whose NWB files already exist is skipped unless
 ``--overwrite`` is given. Dispatch (``dispatch/projects.json``) relies on
 this: it re-runs this script whenever new recordings appear in the incoming
 dandiset, and appends ``--overwrite`` when the core conversion script has
@@ -61,9 +63,11 @@ from _zhang_ferret_hyperscanning_to_nwb import (  # noqa: E402
     SESSION_DIRNAME_PATTERN,
     VIDEOS_DIRNAME,
     MissingInputError,
+    calibration_output_path,
     convert_session,
     load_cfg,
     load_session_log_for,
+    match_videos,
     output_paths,
     parse_rec_identity,
     recording_corrections,
@@ -101,9 +105,13 @@ def discover_recordings(incoming_dir, /):
 
 
 def is_converted(*, rec_dir, standardized_dir, corrections):
+    """Both animals' NWB files exist, and the calibration NWB too when the recording has calibration videos."""
     identity = parse_rec_identity(rec_dir, corrections=corrections)
-    paths = output_paths(output_dir=standardized_dir, identity=identity)
-    converted = all(path.is_file() for path in paths.values())
+    paths = list(output_paths(output_dir=standardized_dir, identity=identity).values())
+    matched, _ = match_videos(identity)
+    if any("calibration" in videos for videos in matched.values()):
+        paths.append(calibration_output_path(output_dir=standardized_dir, identity=identity))
+    converted = all(path.is_file() for path in paths)
     return converted
 
 

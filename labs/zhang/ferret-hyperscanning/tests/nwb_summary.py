@@ -19,11 +19,49 @@ def _sha256(array, /):
     return digest
 
 
+def _timestamps_summary(series, /):
+    """``None`` for a series timed by a starting time and rate, else its timestamps' count, ends and digest."""
+    if series.timestamps is None:
+        return None
+    timestamps = numpy.asarray(series.timestamps[:])
+    summary = {
+        "count": int(timestamps.size),
+        "first": float(timestamps[0]),
+        "last": float(timestamps[-1]),
+        "sha256": _sha256(timestamps),
+    }
+    return summary
+
+
+def _electrical_series_summary(nwbfile, /):
+    if "ElectricalSeries" not in nwbfile.acquisition:
+        return None, None
+    series = nwbfile.acquisition["ElectricalSeries"]
+    electrodes = nwbfile.electrodes.to_dataframe()
+    electrodes_summary = {
+        "group_name": list(electrodes["group_name"]),
+        "location": list(electrodes["location"]),
+        "channel_name": list(electrodes["channel_name"]),
+        "headstage_channel": [int(value) for value in electrodes["headstage_channel"]],
+        "reference_electrode": [bool(value) for value in electrodes["reference_electrode"]],
+    }
+    series_summary = {
+        "shape": list(series.data.shape),
+        "dtype": str(series.data.dtype),
+        "rate": series.rate,
+        "starting_time": series.starting_time,
+        "timestamps": _timestamps_summary(series),
+        "conversion": series.conversion,
+        "description": series.description,
+        "data_sha256": _sha256(series.data[:]),
+    }
+    return electrodes_summary, series_summary
+
+
 def summarize_nwb(path, /):
     with pynwb.NWBHDF5IO(path, "r") as io:
         nwbfile = io.read()
-        series = nwbfile.acquisition["ElectricalSeries"]
-        electrodes = nwbfile.electrodes.to_dataframe()
+        electrodes, electrical_series = _electrical_series_summary(nwbfile)
         summary = {
             "identifier": nwbfile.identifier,
             "session_id": nwbfile.session_id,
@@ -42,27 +80,16 @@ def summarize_nwb(path, /):
             },
             "devices": sorted(nwbfile.devices),
             "electrode_groups": {name: group.location for name, group in nwbfile.electrode_groups.items()},
-            "electrodes": {
-                "group_name": list(electrodes["group_name"]),
-                "location": list(electrodes["location"]),
-                "channel_name": list(electrodes["channel_name"]),
-                "headstage_channel": [int(value) for value in electrodes["headstage_channel"]],
-                "reference_electrode": [bool(value) for value in electrodes["reference_electrode"]],
-            },
-            "electrical_series": {
-                "shape": list(series.data.shape),
-                "dtype": str(series.data.dtype),
-                "rate": series.rate,
-                "starting_time": series.starting_time,
-                "conversion": series.conversion,
-                "data_sha256": _sha256(series.data[:]),
-            },
+            "electrodes": electrodes,
+            "electrical_series": electrical_series,
             "videos": {
                 name: {
                     "external_file": list(item.external_file[:]),
                     "num_samples": int(item.num_samples),
                     "rate": item.rate,
                     "starting_time": item.starting_time,
+                    "timestamps": _timestamps_summary(item),
+                    "description": item.description,
                     "device": item.device.name,
                 }
                 for name, item in nwbfile.acquisition.items()

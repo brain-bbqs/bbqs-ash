@@ -28,11 +28,13 @@ through its entry under ``corrections`` in the config, which can rename it
 or point at an animal's merged file.
 
 The recording becomes two NWB files, one per animal, in the DANDI layout, with the shared videos placed next to the
-lower-numbered animal's file and referenced from both::
+lower-numbered animal's file and referenced from both, plus a third file holding the calibration videos as their
+own session of that animal::
 
     <output>/
       sub-<A>/
         sub-<A>_ses-<label>_behavior+ecephys.nwb
+        sub-<A>_ses-<label>calibration_image.nwb
         sub-<A>_ses-<label>_cam<NN>_video.avi
         sub-<A>_ses-<label>_cam<NN>_calibration.avi
       sub-<B>/
@@ -41,11 +43,17 @@ lower-numbered animal's file and referenced from both::
 Each animal's file is assembled by a NeuroConv ``ConverterPipe``: the
 SpikeGadgets interface supplies the ephys with its device, electrode-group
 and electrode-table plumbing, keeping only that headstage's channels, and
-one ``ExternalVideoInterface`` per video file supplies the ``ImageSeries``,
-its camera device, and the frame rate and count read from the file header.
-Frame-pulse synchronization, the headstage accelerometer and the Trodes
-comments are follow-ups (see ``README.md``), so the videos carry a
-provisional starting time.
+one ``ExternalVideoInterface`` per behavior video supplies the ``ImageSeries``
+and its camera device.
+
+Every time in the files is on one clock, the Trodes timestamp counted from
+the base station header's ``timestampAtCreation``, which is the
+``session_start_time``. The ephys keeps the merged file's own per-sample
+timestamps, so its offset from that start and any gaps are kept. Each
+behavior video frame takes the time of one rising edge of the camera trigger
+(``Controller_Din1``) in the base station file. The calibration videos were
+filmed before Trodes started, so they carry no pulses and keep a provisional
+start and their header rate.
 
 Example CLI usage
 -----------------
@@ -60,6 +68,7 @@ import argparse
 import csv
 import dataclasses
 import datetime
+import functools
 import os
 import re
 import shutil
@@ -68,6 +77,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import neuroconv
+import neuroconv.datainterfaces.behavior.video.video_utils
 import numpy
 import yaml
 from neuroconv.datainterfaces import ExternalVideoInterface, SpikeGadgetsRecordingInterface
@@ -92,6 +102,13 @@ STREAMS_SUFFIX = "behavior+ecephys"
 ELECTRICAL_SERIES_KEY = "spikegadgets_recording"
 HEADER_END_TAG = b"</Configuration>"
 HEADER_READ_LIMIT = 64 * 1024 * 1024
+SYNC_BYTE = 0x55
+TIMESTAMP_BYTES = 4
+PACKET_BLOCK = 1 << 20
+EDGE_STEPS = {"rising": 1, "falling": -1}
+COUNT_MISMATCH_POLICIES = ("trim_end", "trim_start", "provisional")
+CALIBRATION_SESSION_SUFFIX = "calibration"
+CALIBRATION_STREAMS_SUFFIX = "image"
 
 
 class MissingInputError(FileNotFoundError):
@@ -245,31 +262,400 @@ def parse_rec_identity(rec, /, *, corrections=None):
     return identity
 
 
-def read_header_creation_time(rec_path, /):
-    """``systemTimeAtCreation`` from the Trodes XML header as an aware UTC datetime, or ``None``."""
-    with open(rec_path, "rb") as handle:
+@dataclasses.dataclass(frozen=True)
+class TrodesFile:
+    """A Trodes ``.rec`` file's packet layout and clock, as its XML header describes them.
+
+    A packet is one sync byte, then each ``<Device>`` of ``<HardwareConfiguration>`` in the order the header lists
+    them (``numBytes`` each), then the uint32 Trodes timestamp, then two bytes per ephys channel.
+    """
+
+    path: Path
+    header_size: int
+    packet_size: int
+    timestamp_byte: int
+    digital_channels: dict[str, tuple[int, int]]
+    sampling_rate: float
+    timestamp_at_creation: int | None
+    system_time_at_creation: datetime.datetime | None
+
+    def packets(self):
+        """Every whole packet, memory-mapped, one row each."""
+        raw = numpy.memmap(self.path, mode="r", dtype=numpy.uint8, offset=self.header_size)
+        count = raw.size // self.packet_size
+        packets = raw[: count * self.packet_size].reshape(count, self.packet_size)
+        return packets
+
+
+@dataclasses.dataclass(frozen=True)
+class TrodesClock:
+    """Trodes timestamps as seconds from the session start, which is the header's ``timestampAtCreation``."""
+
+    timestamp_at_creation: int
+    sampling_rate: float
+
+    def seconds(self, timestamps, /):
+        seconds = (numpy.asarray(timestamps, dtype=numpy.int64) - self.timestamp_at_creation) / self.sampling_rate
+        return seconds
+
+
+@dataclasses.dataclass(frozen=True)
+class SampleTimes:
+    """When each sample of a merged file was recorded, on the session clock.
+
+    ``timestamps`` is ``None`` when the Trodes timestamps run without a gap or repeat, and ``starting_time`` with
+    the header rate then places every sample.
+    """
+
+    starting_time: float
+    sample_count: int
+    gap_count: int
+    missing_samples: int
+    repeated_samples: int
+    timestamps: numpy.ndarray | None
+
+    def describe(self):
+        text = (
+            f"Sample times are Trodes timestamps in seconds from timestampAtCreation, the session start. "
+            f"The first sample is at {self.starting_time:.6f} s."
+        )
+        if self.timestamps is None:
+            text += " The timestamps run without gaps, so the series is stored with a starting time and rate."
+        else:
+            text += (
+                f" The timestamps skip {self.missing_samples} sample(s) in {self.gap_count} gap(s) and repeat "
+                f"{self.repeated_samples} time(s), so each sample's own timestamp is stored. Gaps are left unfilled "
+                "and a repeated timestamp is kept as recorded."
+            )
+        return text
+
+
+@dataclasses.dataclass(frozen=True)
+class VideoTiming:
+    """How one video's frames were placed on the session clock."""
+
+    method: str
+    frame_count: int
+    pulse_count: int | None = None
+    trimmed: int = 0
+    timestamps: numpy.ndarray | None = None
+    starting_time: float | None = None
+    reason: str = ""
+
+    @property
+    def synchronized(self):
+        synchronized = self.timestamps is not None
+        return synchronized
+
+    def describe(self):
+        if self.synchronized:
+            text = (
+                f"Frame k is timed by trigger pulse k ({self.method}): {self.pulse_count} pulses, "
+                f"{self.frame_count} frames, {self.trimmed} pulse(s) trimmed."
+            )
+        else:
+            text = (
+                f"Not synchronized to the neural clock: {self.reason}. The series starts at a provisional "
+                f"{self.starting_time} s and runs at the file's header frame rate ({self.frame_count} frames"
+                + (f", {self.pulse_count} pulses)." if self.pulse_count is not None else ").")
+            )
+        return text
+
+    def log_line(self):
+        pulses = "none" if self.pulse_count is None else self.pulse_count
+        line = f"pulses {pulses}, frames {self.frame_count}, trimmed {self.trimmed}, method {self.method}"
+        return line
+
+
+def _read_header(path, /):
+    """The XML header of a Trodes file and the byte offset where its packets begin.
+
+    The packets start after the line that closes ``</Configuration>``, as neo's SpikeGadgets reader counts it.
+    """
+    with open(path, "rb") as handle:
         header = handle.read(HEADER_READ_LIMIT)
     end = header.find(HEADER_END_TAG)
     if end < 0:
-        return None
-    root = ElementTree.fromstring(header[: end + len(HEADER_END_TAG)].decode("utf8", errors="replace"))
+        raise ValueError(f"{path}: no {HEADER_END_TAG.decode()} in the first {HEADER_READ_LIMIT} bytes")
+    tag_end = end + len(HEADER_END_TAG)
+    line_end = header.find(b"\n", tag_end)
+    header_size = line_end + 1 if line_end >= 0 else tag_end
+    root = ElementTree.fromstring(header[:tag_end].decode("utf8", errors="replace"))
+    return root, header_size
+
+
+def read_trodes_file(path, /):
+    """The packet layout, digital channels and clock attributes from *path*'s header."""
+    root, header_size = _read_header(path)
+    hardware = root.find("HardwareConfiguration")
+    if hardware is None:
+        raise ValueError(f"{path}: header has no HardwareConfiguration")
+    offset = 1
+    digital_channels = {}
+    for device in hardware:
+        if "numBytes" not in device.attrib:
+            continue
+        for channel in device:
+            if channel.attrib.get("dataType") == "digital":
+                byte = offset + int(channel.attrib["startByte"])
+                digital_channels[channel.attrib["id"]] = (byte, int(channel.attrib["bit"]))
+        offset += int(device.attrib["numBytes"])
+    timestamp_byte = offset
+    channel_count = int(hardware.attrib.get("numChannels", 0))
+    spike_configuration = root.find("SpikeConfiguration")
+    if spike_configuration is not None:
+        channel_count = min(channel_count, sum(len(ntrode) for ntrode in spike_configuration))
     global_configuration = root.find("GlobalConfiguration")
-    if global_configuration is None or "systemTimeAtCreation" not in global_configuration.attrib:
-        return None
-    milliseconds = int(global_configuration.attrib["systemTimeAtCreation"])
-    creation_time = datetime.datetime.fromtimestamp(milliseconds / 1000.0, tz=datetime.timezone.utc)
-    return creation_time
+    attributes = global_configuration.attrib if global_configuration is not None else {}
+    system_time = None
+    if attributes.get("systemTimeAtCreation", "").strip():
+        milliseconds = int(attributes["systemTimeAtCreation"])
+        system_time = datetime.datetime.fromtimestamp(milliseconds / 1000.0, tz=datetime.timezone.utc)
+    timestamp_at_creation = int(attributes["timestampAtCreation"]) if "timestampAtCreation" in attributes else None
+    trodes = TrodesFile(
+        path=Path(path),
+        header_size=header_size,
+        packet_size=timestamp_byte + TIMESTAMP_BYTES + 2 * channel_count,
+        timestamp_byte=timestamp_byte,
+        digital_channels=digital_channels,
+        sampling_rate=float(hardware.attrib["samplingRate"]),
+        timestamp_at_creation=timestamp_at_creation,
+        system_time_at_creation=system_time,
+    )
+    return trodes
 
 
-def session_start_time(*, identity, cfg):
-    """The Trodes header's creation time when present, else the basename's timestamp, in the configured zone."""
+def _packet_blocks(trodes, /):
+    """The file's packets in blocks, each checked for its sync byte so a misread layout fails loudly."""
+    packets = trodes.packets()
+    for start in range(0, packets.shape[0], PACKET_BLOCK):
+        block = packets[start : start + PACKET_BLOCK]
+        unsynced = numpy.flatnonzero(block[:, 0] != SYNC_BYTE)
+        if unsynced.size:
+            raise ValueError(
+                f"{trodes.path}: packet {start + int(unsynced[0])} does not start with the sync byte, "
+                "so the header's layout does not fit the data"
+            )
+        yield block
+
+
+def _block_timestamps(*, trodes, block):
+    columns = numpy.ascontiguousarray(block[:, trodes.timestamp_byte : trodes.timestamp_byte + TIMESTAMP_BYTES])
+    timestamps = columns.view("<u4").ravel().astype(numpy.int64)
+    return timestamps
+
+
+def digital_edge_timestamps(*, trodes, channel, edge="rising"):
+    """The Trodes timestamps at which digital input *channel* goes high (``rising``) or low (``falling``)."""
+    if channel not in trodes.digital_channels:
+        raise ValueError(f"{trodes.path}: no digital channel {channel!r} in {sorted(trodes.digital_channels)}")
+    if edge not in EDGE_STEPS:
+        raise ValueError(f"edge must be one of {sorted(EDGE_STEPS)}, not {edge!r}")
+    byte, bit = trodes.digital_channels[channel]
+    found = []
+    previous = None
+    for block in _packet_blocks(trodes):
+        levels = ((block[:, byte] >> bit) & 1).astype(numpy.int8)
+        joined = levels if previous is None else numpy.concatenate([[previous], levels])
+        steps = numpy.flatnonzero(numpy.diff(joined) == EDGE_STEPS[edge]) + 1
+        if previous is not None:
+            steps -= 1
+        found.append(_block_timestamps(trodes=trodes, block=block)[steps])
+        previous = levels[-1]
+    edges = numpy.concatenate(found) if found else numpy.zeros(0, dtype=numpy.int64)
+    return edges
+
+
+def read_sample_times(*, trodes, clock):
+    """Each packet's time on *clock*, kept as a vector only when the timestamps skip or repeat.
+
+    The vector is filled block by block from the memory map. A timestamp that steps backwards is not something
+    the merge is known to produce, so it fails the recording rather than writing times out of order.
+    """
+    gap_count = missing = repeated = backwards = 0
+    first = previous = None
+    count = 0
+    for block in _packet_blocks(trodes):
+        timestamps = _block_timestamps(trodes=trodes, block=block)
+        if first is None:
+            first = int(timestamps[0])
+        joined = timestamps if previous is None else numpy.concatenate([[previous], timestamps])
+        steps = numpy.diff(joined)
+        gaps = steps[steps > 1]
+        gap_count += gaps.size
+        missing += int((gaps - 1).sum())
+        repeated += int((steps == 0).sum())
+        backwards += int((steps < 0).sum())
+        previous = int(timestamps[-1])
+        count += timestamps.size
+    if first is None:
+        raise ValueError(f"{trodes.path}: holds no packets")
+    if backwards:
+        raise ValueError(f"{trodes.path}: Trodes timestamps step backwards {backwards} time(s)")
+    vector = None
+    if gap_count or repeated:
+        vector = numpy.empty(count, dtype=numpy.float64)
+        position = 0
+        for block in _packet_blocks(trodes):
+            seconds = clock.seconds(_block_timestamps(trodes=trodes, block=block))
+            vector[position : position + seconds.size] = seconds
+            position += seconds.size
+    sample_times = SampleTimes(
+        starting_time=float(clock.seconds(first)),
+        sample_count=count,
+        gap_count=gap_count,
+        missing_samples=missing,
+        repeated_samples=repeated,
+        timestamps=vector,
+    )
+    return sample_times
+
+
+def clock_rec_path(identity, /):
+    """The file whose header anchors the session clock: the base station, else the first merged file present."""
+    candidates = [identity.rec_path] + [
+        merged_rec_path(identity=identity, headstage=headstage) for headstage in identity.headstages
+    ]
+    path = next((candidate for candidate in candidates if candidate.is_file()), identity.rec_path)
+    return path
+
+
+def session_clock(trodes, /):
+    """The header's ``timestampAtCreation`` and rate, or the first packet's timestamp where the header lacks it."""
+    origin = trodes.timestamp_at_creation
+    if origin is None:
+        first_block = next(_packet_blocks(trodes))
+        origin = int(_block_timestamps(trodes=trodes, block=first_block[:1])[0])
+    clock = TrodesClock(timestamp_at_creation=origin, sampling_rate=trodes.sampling_rate)
+    return clock
+
+
+def session_start_time(*, identity, cfg, trodes=None):
+    """The clock file's ``systemTimeAtCreation`` when present, else the basename's timestamp, in the configured zone.
+
+    ``systemTimeAtCreation`` is the wall-clock time of ``timestampAtCreation``, so time 0 of every series is it.
+    """
     zone = zoneinfo.ZoneInfo(cfg["session"]["timezone"])
-    header_time = read_header_creation_time(identity.rec_path)
-    if header_time is not None:
-        start_time = header_time.astimezone(zone)
+    trodes = trodes or read_trodes_file(clock_rec_path(identity))
+    if trodes.system_time_at_creation is not None:
+        start_time = trodes.system_time_at_creation.astimezone(zone)
     else:
         start_time = identity.name_start.replace(tzinfo=zone)
     return start_time
+
+
+def read_frame_pulses(*, identity, sync_cfg, clock):
+    """The camera trigger's edges in seconds on *clock*, and the file they came from.
+
+    The configured ``source`` is read first and ``fallback`` after it, when the first is missing, unreadable or
+    holds no edges. Returns ``(None, None)`` when no file has any.
+    """
+    sources = {
+        "base_station": [identity.rec_path],
+        "merged": [merged_rec_path(identity=identity, headstage=headstage) for headstage in identity.headstages],
+    }
+    order = [sync_cfg["source"], *([sync_cfg["fallback"]] if sync_cfg.get("fallback") else [])]
+    for source in order:
+        for path in sources[source]:
+            if not path.is_file():
+                continue
+            try:
+                edges = digital_edge_timestamps(
+                    trodes=read_trodes_file(path), channel=sync_cfg["channel"], edge=sync_cfg["edge"]
+                )
+            except ValueError as error:
+                print(f"Cannot read frame pulses from {path.name}: {error}", flush=True)
+                continue
+            if edges.size:
+                pulses = clock.seconds(edges)
+                return pulses, path
+            print(f"{path.name}: no {sync_cfg['edge']} edges on {sync_cfg['channel']}", flush=True)
+    return None, None
+
+
+def align_frames(*, pulse_times, frame_count, on_count_mismatch, provisional_starting_time):
+    """Frame k's time is trigger pulse k's.
+
+    Extra pulses are dropped from the end (``trim_end``) or the start (``trim_start``), or the video falls back to
+    provisional timing (``provisional``). Fewer pulses than frames, no pulses, or an unknown frame count always
+    fall back, since some frame would have no pulse to take its time from.
+    """
+    if on_count_mismatch not in COUNT_MISMATCH_POLICIES:
+        raise ValueError(f"on_count_mismatch must be one of {COUNT_MISMATCH_POLICIES}, not {on_count_mismatch!r}")
+    provisional = functools.partial(
+        VideoTiming, method="provisional", frame_count=frame_count, starting_time=float(provisional_starting_time)
+    )
+    if pulse_times is None or len(pulse_times) == 0:
+        timing = provisional(reason="no trigger pulses were recorded")
+        return timing
+    pulse_count = len(pulse_times)
+    if frame_count <= 0:
+        timing = provisional(pulse_count=pulse_count, reason="the video header gives no frame count")
+        return timing
+    extra = pulse_count - frame_count
+    if extra < 0:
+        timing = provisional(pulse_count=pulse_count, reason=f"{-extra} more frames than trigger pulses")
+        return timing
+    if extra > 0 and on_count_mismatch == "provisional":
+        timing = provisional(pulse_count=pulse_count, reason=f"{extra} more trigger pulses than frames")
+        return timing
+    if extra == 0:
+        method, timestamps = "pulses", pulse_times
+    elif on_count_mismatch == "trim_end":
+        method, timestamps = "pulses_trim_end", pulse_times[:frame_count]
+    else:
+        method, timestamps = "pulses_trim_start", pulse_times[extra:]
+    timing = VideoTiming(
+        method=method,
+        frame_count=frame_count,
+        pulse_count=pulse_count,
+        trimmed=extra,
+        timestamps=numpy.asarray(timestamps, dtype=numpy.float64),
+    )
+    return timing
+
+
+def video_frame_count(path, /):
+    """The frame count from the video header, read the way NeuroConv's ``ExternalVideoInterface`` reads it."""
+    with neuroconv.datainterfaces.behavior.video.video_utils.VideoCaptureContext(file_path=str(path)) as video:
+        frame_count = int(video.get_video_frame_count())
+    return frame_count
+
+
+def video_timings(*, placed_videos, pulse_times, sync_cfg):
+    """Each placed video's timing, keyed like *placed_videos*.
+
+    Behavior videos follow the trigger pulses. Calibration videos were filmed before Trodes started and always
+    keep the provisional timing.
+    """
+    timings = {}
+    for (camera, kind), destination in sorted(placed_videos.items()):
+        frame_count = video_frame_count(destination)
+        if kind == "calibration":
+            timing = VideoTiming(
+                method="provisional",
+                frame_count=frame_count,
+                starting_time=float(sync_cfg["provisional_starting_time"]),
+                reason="calibration videos were filmed before Trodes started, so no trigger pulses were recorded",
+            )
+        else:
+            timing = align_frames(
+                pulse_times=pulse_times,
+                frame_count=frame_count,
+                on_count_mismatch=sync_cfg["on_count_mismatch"],
+                provisional_starting_time=sync_cfg["provisional_starting_time"],
+            )
+            if timing.trimmed:
+                print(
+                    f"WARNING: cam{camera} has {timing.trimmed} more trigger pulse(s) than frames, "
+                    f"dropped by {timing.method}",
+                    flush=True,
+                )
+            if not timing.synchronized:
+                print(f"WARNING: cam{camera} {kind} left unsynchronized: {timing.reason}", flush=True)
+        print(f"cam{camera} {kind}: {timing.log_line()}", flush=True)
+        timings[(camera, kind)] = timing
+    return timings
 
 
 def match_videos(identity, /):
@@ -372,6 +758,20 @@ def output_paths(*, output_dir, identity):
     return paths
 
 
+def calibration_session_label(identity, /):
+    """``20260401T130419calibration``: the recording's label with a suffix, alphanumeric as DANDI wants."""
+    label = f"{identity.session_label}{CALIBRATION_SESSION_SUFFIX}"
+    return label
+
+
+def calibration_output_path(*, output_dir, identity):
+    """The calibration videos' NWB, a session of its own under the subject that holds the shared videos."""
+    host = identity.host_subject
+    filename = f"sub-{host}_ses-{calibration_session_label(identity)}_{CALIBRATION_STREAMS_SUFFIX}.nwb"
+    path = Path(output_dir) / f"sub-{host}" / filename
+    return path
+
+
 def video_destination(*, output_dir, identity, camera, kind):
     host = identity.host_subject
     filename = f"sub-{host}_ses-{identity.session_label}_cam{camera}_{kind}.avi"
@@ -422,9 +822,8 @@ def _video_series_name(*, camera, kind):
     return name
 
 
-def _video_interfaces(*, placed_videos, cfg):
-    """One ``ExternalVideoInterface`` per placed video, keyed by its metadata key."""
-    starting_time = float(cfg["video"]["starting_time"])
+def _video_interfaces(*, placed_videos, timings):
+    """One ``ExternalVideoInterface`` per placed video, keyed by its metadata key, timed by *timings*."""
     interfaces = {}
     for (camera, kind), destination in sorted(placed_videos.items()):
         metadata_key = f"{kind}_cam{camera}"
@@ -433,12 +832,16 @@ def _video_interfaces(*, placed_videos, cfg):
             metadata_key=metadata_key,
             video_name=_video_series_name(camera=camera, kind=kind),
         )
-        interface.set_aligned_starting_time(starting_time)
+        timing = timings[(camera, kind)]
+        if timing.synchronized:
+            interface.set_aligned_timestamps([timing.timestamps])
+        else:
+            interface.set_aligned_starting_time(timing.starting_time)
         interfaces[metadata_key] = interface
     return interfaces
 
 
-def _video_metadata(*, metadata, placed_videos, cfg):
+def _video_metadata(*, metadata, placed_videos, timings, cfg):
     """Point every video at one shared camera device per camera number and describe each series."""
     camera_cfg = cfg["devices"]["camera"]
     for (camera, kind), destination in sorted(placed_videos.items()):
@@ -452,12 +855,13 @@ def _video_metadata(*, metadata, placed_videos, cfg):
             "manufacturer": camera_cfg["manufacturer"],
         }
         if kind == "video":
-            description = f"Behavior video from camera {camera} (source file {destination.name})"
+            description = f"Behavior video from camera {camera} (source file {destination.name})."
         else:
             description = (
                 f"ChArUco board calibration video for camera {camera}, filmed before the session "
-                f"(source file {destination.name})"
+                f"(source file {destination.name})."
             )
+        description += " " + timings[(camera, kind)].describe()
         metadata["Behavior"]["ExternalVideos"][metadata_key].update(
             description=description, device_metadata_key=camera_key
         )
@@ -470,11 +874,32 @@ def _relativize_video_paths(*, nwbfile, placed_videos, nwb_path):
         series.fields["external_file"] = [os.path.relpath(destination, nwb_path.parent)]
 
 
-def build_nwbfile(*, identity, headstage, cfg, placed_videos, nwb_path, belly_up, session_row):
-    """One animal's NWBFile: its headstage channels plus the shared videos."""
+def _common_nwbfile_metadata(cfg, /):
+    session_cfg = cfg["session"]
+    common = {
+        "lab": session_cfg["lab"],
+        "institution": session_cfg["institution"],
+        "experimenter": list(session_cfg["experimenter"]),
+        "experiment_description": session_cfg["experiment_description"],
+        "keywords": list(session_cfg["keywords"]),
+        "related_publications": list(session_cfg["related_publications"]),
+    }
+    return common
+
+
+def _videos_of_kind(placed_videos, /, *, kind):
+    selected = {key: path for key, path in placed_videos.items() if key[1] == kind}
+    return selected
+
+
+def build_nwbfile(
+    *, identity, headstage, cfg, placed_videos, timings, clock, start_time, nwb_path, belly_up, session_row
+):
+    """One animal's NWBFile: its headstage channels plus the shared behavior videos, all on the session clock."""
     partner = identity.headstages[1 - headstage.position]
     ecephys_cfg = cfg["ecephys"]
     channel_map = select_channel_map(belly_up=belly_up, cfg=cfg)
+    behavior_videos = _videos_of_kind(placed_videos, kind="video")
 
     ephys_path = merged_rec_path(identity=identity, headstage=headstage)
     interface = SpikeGadgetsRecordingInterface(file_path=ephys_path)
@@ -498,13 +923,24 @@ def build_nwbfile(*, identity, headstage, cfg, placed_videos, nwb_path, belly_up
     subset.set_property("headstage_channel", local_channels)
     interface.recording_extractor = subset
 
+    sample_times = read_sample_times(trodes=read_trodes_file(ephys_path), clock=clock)
+    if sample_times.sample_count != subset.get_num_samples():
+        raise ValueError(
+            f"{ephys_path}: read {sample_times.sample_count} packet timestamps for {subset.get_num_samples()} samples"
+        )
+    if sample_times.timestamps is None:
+        subset.shift_times(sample_times.starting_time)
+    else:
+        subset.set_times(sample_times.timestamps)
+    print(f"{ephys_path.name}: {sample_times.describe()}", flush=True)
+
     device_key = "headstage"
     device_name = cfg["devices"]["headstage"]["name_template"].format(headstage=headstage.headstage)
     session_cfg = cfg["session"]
     channel_map_name = "Belly-up" if belly_up else "Belly-down"
     notes = session_notes(identity=identity, session_row=session_row, cfg=cfg)
 
-    video_interfaces = _video_interfaces(placed_videos=placed_videos, cfg=cfg)
+    video_interfaces = _video_interfaces(placed_videos=behavior_videos, timings=timings)
     converter = neuroconv.ConverterPipe(data_interfaces={"ecephys": interface, **video_interfaces})
     metadata = converter.get_metadata()
     metadata["NWBFile"].update(
@@ -517,15 +953,10 @@ def build_nwbfile(*, identity, headstage, cfg, placed_videos, nwb_path, belly_up
                 channel_map=channel_map_name,
             ),
             "identifier": f"zhang-ferret-hyperscanning-{identity.session_label}-sub-{headstage.subject}",
-            "session_start_time": session_start_time(identity=identity, cfg=cfg),
+            "session_start_time": start_time,
             "session_id": identity.session_label,
-            "lab": session_cfg["lab"],
-            "institution": session_cfg["institution"],
-            "experimenter": list(session_cfg["experimenter"]),
-            "experiment_description": session_cfg["experiment_description"],
-            "keywords": list(session_cfg["keywords"]),
-            "related_publications": list(session_cfg["related_publications"]),
             "notes": notes,
+            **_common_nwbfile_metadata(cfg),
         }
     )
     metadata["Subject"] = _subject_metadata(subject=headstage.subject, cfg=cfg)
@@ -534,8 +965,8 @@ def build_nwbfile(*, identity, headstage, cfg, placed_videos, nwb_path, belly_up
         "description": cfg["devices"]["headstage"]["description"],
         "manufacturer": cfg["devices"]["headstage"]["manufacturer"],
     }
-    if placed_videos:
-        _video_metadata(metadata=metadata, placed_videos=placed_videos, cfg=cfg)
+    if behavior_videos:
+        _video_metadata(metadata=metadata, placed_videos=behavior_videos, timings=timings, cfg=cfg)
     metadata["Ecephys"]["ElectrodeGroups"] = {
         region: {
             "name": region,
@@ -545,21 +976,71 @@ def build_nwbfile(*, identity, headstage, cfg, placed_videos, nwb_path, belly_up
         }
         for region, details in ecephys_cfg["regions"].items()
     }
-    metadata["Ecephys"]["ElectricalSeries"][ELECTRICAL_SERIES_KEY]["description"] = ecephys_cfg[
-        "electrical_series_description"
-    ]
+    metadata["Ecephys"]["ElectricalSeries"][ELECTRICAL_SERIES_KEY][
+        "description"
+    ] = f"{ecephys_cfg['electrical_series_description']}. {sample_times.describe()}"
     metadata["Ecephys"]["Electrodes"] = [
         {"name": "reference_electrode", "description": ecephys_cfg["reference_note"]},
         {"name": "headstage_channel", "description": "Channel index within this animal's headstage (0-31)"},
     ]
 
     nwbfile = converter.create_nwbfile(metadata=metadata)
-    _relativize_video_paths(nwbfile=nwbfile, placed_videos=placed_videos, nwb_path=nwb_path)
+    _relativize_video_paths(nwbfile=nwbfile, placed_videos=behavior_videos, nwb_path=nwb_path)
     return nwbfile
 
 
+def calibration_start_time(*, calibration_videos, cfg, fallback):
+    """The earliest calibration video's filename stamp in the configured zone, else *fallback*.
+
+    The stamp is the only record of when the calibration was filmed. It is not on the Trodes clock, which is why
+    the behavior videos are not timed by theirs.
+    """
+    zone = zoneinfo.ZoneInfo(cfg["session"]["timezone"])
+    stamps = []
+    for source in calibration_videos:
+        match = VIDEO_NAME_PATTERN.match(Path(source).name)
+        if match is not None:
+            stamps.append(datetime.datetime.strptime(match["stamp"], VIDEO_STAMP_FORMAT).replace(tzinfo=zone))
+    start_time = min(stamps) if stamps else fallback
+    return start_time
+
+
+def build_calibration_nwbfile(*, identity, cfg, placed_videos, timings, start_time, nwb_path):
+    """The host animal's calibration session: the ChArUco videos, unsynchronized, with their camera devices."""
+    calibration_videos = _videos_of_kind(placed_videos, kind="calibration")
+    host = identity.host_subject
+    label = calibration_session_label(identity)
+    video_interfaces = _video_interfaces(placed_videos=calibration_videos, timings=timings)
+    converter = neuroconv.ConverterPipe(data_interfaces=video_interfaces)
+    metadata = converter.get_metadata()
+    metadata["NWBFile"].update(
+        {
+            "session_description": cfg["session"]["calibration_description_template"].format(
+                pair=identity.pair, session=identity.session_label
+            ),
+            "identifier": f"zhang-ferret-hyperscanning-{label}-sub-{host}",
+            "session_start_time": start_time,
+            "session_id": label,
+            **_common_nwbfile_metadata(cfg),
+        }
+    )
+    metadata["Subject"] = _subject_metadata(subject=host, cfg=cfg)
+    metadata.setdefault("Devices", {})
+    _video_metadata(metadata=metadata, placed_videos=calibration_videos, timings=timings, cfg=cfg)
+    nwbfile = converter.create_nwbfile(metadata=metadata)
+    _relativize_video_paths(nwbfile=nwbfile, placed_videos=calibration_videos, nwb_path=nwb_path)
+    return nwbfile
+
+
+def _write(nwbfile, /, *, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.unlink()
+    configure_and_write_nwbfile(nwbfile, nwbfile_path=path, backend="hdf5")
+
+
 def convert_session(*, rec, output_dir, cfg, session_log=None, overwrite=False):
-    """Convert one recording into its two subject files; returns the written NWB paths."""
+    """Convert one recording into its two subject files and its calibration file; returns the written NWB paths."""
     identity = parse_rec_identity(rec, corrections=recording_corrections(cfg))
     if identity.correction_reason:
         print(f"{identity.rec_path.name}: read through its correction. {identity.correction_reason}", flush=True)
@@ -591,24 +1072,50 @@ def convert_session(*, rec, output_dir, cfg, session_log=None, overwrite=False):
             )
     belly_up = bool(int(session_row["belly_up"])) if session_row else False
 
+    clock_file = read_trodes_file(clock_rec_path(identity))
+    clock = session_clock(clock_file)
+    start_time = session_start_time(identity=identity, cfg=cfg, trodes=clock_file)
+    sync_cfg = cfg["video"]["sync"]
+    pulse_times, pulse_source = read_frame_pulses(identity=identity, sync_cfg=sync_cfg, clock=clock)
+    if pulse_source is not None:
+        print(f"{identity.rec_path.name}: {len(pulse_times)} frame pulses from {pulse_source.name}", flush=True)
+
     placed_videos = place_videos(matched=matched, output_dir=output_dir, identity=identity, overwrite=overwrite)
+    timings = video_timings(placed_videos=placed_videos, pulse_times=pulse_times, sync_cfg=sync_cfg)
     paths = output_paths(output_dir=output_dir, identity=identity)
     written = []
     for headstage in identity.headstages:
         nwb_path = paths[headstage.subject]
-        nwb_path.parent.mkdir(parents=True, exist_ok=True)
         nwbfile = build_nwbfile(
             identity=identity,
             headstage=headstage,
             cfg=cfg,
             placed_videos=placed_videos,
+            timings=timings,
+            clock=clock,
+            start_time=start_time,
             nwb_path=nwb_path,
             belly_up=belly_up,
             session_row=session_row,
         )
-        if nwb_path.exists():
-            nwb_path.unlink()
-        configure_and_write_nwbfile(nwbfile, nwbfile_path=nwb_path, backend="hdf5")
+        _write(nwbfile, path=nwb_path)
+        written.append(nwb_path)
+    calibration_videos = {
+        key: matched[key[0]]["calibration"] for key in _videos_of_kind(placed_videos, kind="calibration")
+    }
+    if calibration_videos:
+        nwb_path = calibration_output_path(output_dir=output_dir, identity=identity)
+        nwbfile = build_calibration_nwbfile(
+            identity=identity,
+            cfg=cfg,
+            placed_videos=placed_videos,
+            timings=timings,
+            start_time=calibration_start_time(
+                calibration_videos=calibration_videos.values(), cfg=cfg, fallback=start_time
+            ),
+            nwb_path=nwb_path,
+        )
+        _write(nwbfile, path=nwb_path)
         written.append(nwb_path)
     return written
 
