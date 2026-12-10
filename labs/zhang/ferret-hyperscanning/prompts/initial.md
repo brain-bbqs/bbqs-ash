@@ -561,3 +561,21 @@ The three were the follow-ups offered after the mismatches were explained.
 3. Delete local copies of files removed from EMBER.
 
 `config.yaml` now has a `corrections` section for five recordings, each checked against the headstage serials in its merged files' headers. They are 03.25 (a merged file named for 0236), 04.25 (both animals on HS6), 04.08 15:59 (an HS8 folder), `02355` and 03.08 13:03 (two malformed merged names). Merged files loose in the recording folder, as on 03.30, are found too. On the current archive 107 of 111 recordings now convert. The other four are the three recordings with no merged files and `RecordingTest1`. Dispatch's session pattern now also covers the `Session_<N>/` folders, whose 22 recordings it had not been discovering.
+
+## Request 15 — Synchronize the videos and fix the clock
+
+> ok start using that to sync, raise/replace the current frame dropping issue in any current issues tracking this stuff
+>
+> yeah obv ignore the filenames;
+>
+> is the lack of calibration pulses a concern? Maybe calibrations should just be separate files altogether (treated as separate sessions)
+>
+> fix the start time then
+>
+> raise the 'small gaps' question in the issue too then
+
+"That" is the base station's `Controller_Din1`, found to be the camera trigger. It pulses once per frame, as many times as the 03.26 videos have frames, and the video filenames' timestamps do not match it. Frame k of every behavior video now takes the time of rising edge k, extra pulses at the end are dropped with a warning, and a video with fewer pulses than frames keeps a provisional start. The start time was wrong because neo put the ephys at 0 s at the merged file's first packet, 276 to 579 s after the header's creation time that is `session_start_time`. Every time is now seconds from `timestampAtCreation`, and the ephys keeps each sample's own timestamp where the merged file skips or repeats one. The frame counts and gaps are asked on issue #62.
+
+> Split calibrations
+
+The calibration videos, which carry no pulses, moved out of the animals' files into a third NWB per recording, `sub-<host>/sub-<host>_ses-<label>calibration_image.nwb`. It is unsynchronized and starts at the earliest calibration video's filename stamp. This answers Q15.

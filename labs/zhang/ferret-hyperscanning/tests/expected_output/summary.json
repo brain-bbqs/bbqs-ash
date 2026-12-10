@@ -11,6 +11,7 @@
     "sub-0236/sub-0236_ses-20260401T130419_cam67_video.avi",
     "sub-0236/sub-0236_ses-20260401T130419_cam68_calibration.avi",
     "sub-0236/sub-0236_ses-20260401T130419_cam68_video.avi",
+    "sub-0236/sub-0236_ses-20260401T130419calibration_image.nwb",
     "sub-0237/sub-0237_ses-20260401T130419_behavior+ecephys.nwb"
   ],
   "nwb": {
@@ -25,14 +26,21 @@
       ],
       "electrical_series": {
         "conversion": 1.9499999999999999e-07,
-        "data_sha256": "f58f19b73d4c102e19b5507b37b4cf5cb4e53b6a5b3ca0df95a8b520eca68611",
+        "data_sha256": "02a5646c95e0e323f4e67358cf816fe3a88ff7dce34823d0aff203eb0d47af13",
+        "description": "Raw wideband extracellular recording from one animal's 32-channel headstage at 20 kHz. Sample times are Trodes timestamps in seconds from timestampAtCreation, the session start. The first sample is at 0.102000 s. The timestamps skip 3 sample(s) in 1 gap(s) and repeat 0 time(s), so each sample's own timestamp is stored. Gaps are left unfilled and a repeated timestamp is kept as recorded.",
         "dtype": "int16",
-        "rate": 20000.0,
+        "rate": null,
         "shape": [
-          200,
+          240,
           32
         ],
-        "starting_time": 0.0
+        "starting_time": null,
+        "timestamps": {
+          "count": 240,
+          "first": 0.102,
+          "last": 0.1141,
+          "sha256": "986df726aec832983ccfe82cab5db07eff068da800d91595685f8657b5694582"
+        }
       },
       "electrode_groups": {
         "PMC": "premotor cortex",
@@ -234,94 +242,150 @@
       },
       "videos": {
         "BehaviorVideoCam14": {
+          "description": "Behavior video from camera 14 (source file sub-0236_ses-20260401T130419_cam14_video.avi). Frame k is timed by trigger pulse k (pulses): 12 pulses, 12 frames, 0 pulse(s) trimmed.",
           "device": "BlackflyS_cam14",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam14_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 12,
+          "rate": 800.0000000000001,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam46": {
+          "description": "Behavior video from camera 46 (source file sub-0236_ses-20260401T130419_cam46_video.avi). Frame k is timed by trigger pulse k (pulses_trim_end): 12 pulses, 10 frames, 2 pulse(s) trimmed.",
           "device": "BlackflyS_cam46",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam46_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 10,
+          "rate": 800.0000000000002,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam58": {
+          "description": "Behavior video from camera 58 (source file sub-0236_ses-20260401T130419_cam58_video.avi). Frame k is timed by trigger pulse k (pulses_trim_end): 12 pulses, 10 frames, 2 pulse(s) trimmed.",
           "device": "BlackflyS_cam58",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam58_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 10,
+          "rate": 800.0000000000002,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam67": {
+          "description": "Behavior video from camera 67 (source file sub-0236_ses-20260401T130419_cam67_video.avi). Frame k is timed by trigger pulse k (pulses_trim_end): 12 pulses, 11 frames, 1 pulse(s) trimmed.",
           "device": "BlackflyS_cam67",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam67_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 11,
+          "rate": 800.0000000000001,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam68": {
+          "description": "Behavior video from camera 68 (source file sub-0236_ses-20260401T130419_cam68_video.avi). Not synchronized to the neural clock: 2 more frames than trigger pulses. The series starts at a provisional 0.0 s and runs at the file's header frame rate (14 frames, 12 pulses).",
           "device": "BlackflyS_cam68",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam68_video.avi"
           ],
-          "num_samples": 6,
+          "num_samples": 14,
           "rate": 30.0,
-          "starting_time": 0.0
-        },
+          "starting_time": 0.0,
+          "timestamps": null
+        }
+      }
+    },
+    "sub-0236/sub-0236_ses-20260401T130419calibration_image.nwb": {
+      "devices": [
+        "BlackflyS_cam14",
+        "BlackflyS_cam46",
+        "BlackflyS_cam58",
+        "BlackflyS_cam67",
+        "BlackflyS_cam68"
+      ],
+      "electrical_series": null,
+      "electrode_groups": {},
+      "electrodes": null,
+      "identifier": "zhang-ferret-hyperscanning-20260401T130419calibration-sub-0236",
+      "institution": "Michigan State University",
+      "keywords": [
+        "hyperscanning",
+        "ferret",
+        "social behavior",
+        "premotor cortex",
+        "posterior parietal cortex",
+        "wireless electrophysiology"
+      ],
+      "lab": "Zhang Lab",
+      "notes": null,
+      "session_description": "ChArUco board calibration videos of the five cameras for ferret pair 0236-0237, filmed before recording session 20260401T130419. They were filmed before the acquisition system started, so no trigger pulses timed them and they are not synchronized to the neural recording.",
+      "session_id": "20260401T130419calibration",
+      "session_start_time": "2026-04-01T12:18:50-04:00",
+      "subject": {
+        "age": "P1Y",
+        "description": "Ferret 0236, no shave",
+        "sex": "U",
+        "species": "http://purl.obolibrary.org/obo/NCBITaxon_9669",
+        "subject_id": "0236"
+      },
+      "videos": {
         "CalibrationVideoCam14": {
+          "description": "ChArUco board calibration video for camera 14, filmed before the session (source file sub-0236_ses-20260401T130419_cam14_calibration.avi). Not synchronized to the neural clock: calibration videos were filmed before Trodes started, so no trigger pulses were recorded. The series starts at a provisional 0.0 s and runs at the file's header frame rate (3 frames).",
           "device": "BlackflyS_cam14",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam14_calibration.avi"
           ],
           "num_samples": 3,
           "rate": 30.0,
-          "starting_time": 0.0
+          "starting_time": 0.0,
+          "timestamps": null
         },
         "CalibrationVideoCam46": {
+          "description": "ChArUco board calibration video for camera 46, filmed before the session (source file sub-0236_ses-20260401T130419_cam46_calibration.avi). Not synchronized to the neural clock: calibration videos were filmed before Trodes started, so no trigger pulses were recorded. The series starts at a provisional 0.0 s and runs at the file's header frame rate (3 frames).",
           "device": "BlackflyS_cam46",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam46_calibration.avi"
           ],
           "num_samples": 3,
           "rate": 30.0,
-          "starting_time": 0.0
+          "starting_time": 0.0,
+          "timestamps": null
         },
         "CalibrationVideoCam58": {
+          "description": "ChArUco board calibration video for camera 58, filmed before the session (source file sub-0236_ses-20260401T130419_cam58_calibration.avi). Not synchronized to the neural clock: calibration videos were filmed before Trodes started, so no trigger pulses were recorded. The series starts at a provisional 0.0 s and runs at the file's header frame rate (3 frames).",
           "device": "BlackflyS_cam58",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam58_calibration.avi"
           ],
           "num_samples": 3,
           "rate": 30.0,
-          "starting_time": 0.0
+          "starting_time": 0.0,
+          "timestamps": null
         },
         "CalibrationVideoCam67": {
+          "description": "ChArUco board calibration video for camera 67, filmed before the session (source file sub-0236_ses-20260401T130419_cam67_calibration.avi). Not synchronized to the neural clock: calibration videos were filmed before Trodes started, so no trigger pulses were recorded. The series starts at a provisional 0.0 s and runs at the file's header frame rate (3 frames).",
           "device": "BlackflyS_cam67",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam67_calibration.avi"
           ],
           "num_samples": 3,
           "rate": 30.0,
-          "starting_time": 0.0
+          "starting_time": 0.0,
+          "timestamps": null
         },
         "CalibrationVideoCam68": {
+          "description": "ChArUco board calibration video for camera 68, filmed before the session (source file sub-0236_ses-20260401T130419_cam68_calibration.avi). Not synchronized to the neural clock: calibration videos were filmed before Trodes started, so no trigger pulses were recorded. The series starts at a provisional 0.0 s and runs at the file's header frame rate (3 frames).",
           "device": "BlackflyS_cam68",
           "external_file": [
             "sub-0236_ses-20260401T130419_cam68_calibration.avi"
           ],
           "num_samples": 3,
           "rate": 30.0,
-          "starting_time": 0.0
+          "starting_time": 0.0,
+          "timestamps": null
         }
       }
     },
@@ -336,14 +400,16 @@
       ],
       "electrical_series": {
         "conversion": 1.9499999999999999e-07,
-        "data_sha256": "5cafaa5bfed6501f535cdee07e259a9741b77f6b0f4aa3fafad6d83e75ed3b48",
+        "data_sha256": "38ed7eabc16f04864387ad142a556dbca03407d06af119e10771299fc526b159",
+        "description": "Raw wideband extracellular recording from one animal's 32-channel headstage at 20 kHz. Sample times are Trodes timestamps in seconds from timestampAtCreation, the session start. The first sample is at 0.102500 s. The timestamps run without gaps, so the series is stored with a starting time and rate.",
         "dtype": "int16",
         "rate": 20000.0,
         "shape": [
-          200,
+          240,
           32
         ],
-        "starting_time": 0.0
+        "starting_time": 0.1025,
+        "timestamps": null
       },
       "electrode_groups": {
         "PMC": "premotor cortex",
@@ -545,94 +611,59 @@
       },
       "videos": {
         "BehaviorVideoCam14": {
+          "description": "Behavior video from camera 14 (source file sub-0236_ses-20260401T130419_cam14_video.avi). Frame k is timed by trigger pulse k (pulses): 12 pulses, 12 frames, 0 pulse(s) trimmed.",
           "device": "BlackflyS_cam14",
           "external_file": [
             "../sub-0236/sub-0236_ses-20260401T130419_cam14_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 12,
+          "rate": 800.0000000000001,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam46": {
+          "description": "Behavior video from camera 46 (source file sub-0236_ses-20260401T130419_cam46_video.avi). Frame k is timed by trigger pulse k (pulses_trim_end): 12 pulses, 10 frames, 2 pulse(s) trimmed.",
           "device": "BlackflyS_cam46",
           "external_file": [
             "../sub-0236/sub-0236_ses-20260401T130419_cam46_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 10,
+          "rate": 800.0000000000002,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam58": {
+          "description": "Behavior video from camera 58 (source file sub-0236_ses-20260401T130419_cam58_video.avi). Frame k is timed by trigger pulse k (pulses_trim_end): 12 pulses, 10 frames, 2 pulse(s) trimmed.",
           "device": "BlackflyS_cam58",
           "external_file": [
             "../sub-0236/sub-0236_ses-20260401T130419_cam58_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 10,
+          "rate": 800.0000000000002,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam67": {
+          "description": "Behavior video from camera 67 (source file sub-0236_ses-20260401T130419_cam67_video.avi). Frame k is timed by trigger pulse k (pulses_trim_end): 12 pulses, 11 frames, 1 pulse(s) trimmed.",
           "device": "BlackflyS_cam67",
           "external_file": [
             "../sub-0236/sub-0236_ses-20260401T130419_cam67_video.avi"
           ],
-          "num_samples": 6,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "num_samples": 11,
+          "rate": 800.0000000000001,
+          "starting_time": 0.1005,
+          "timestamps": null
         },
         "BehaviorVideoCam68": {
+          "description": "Behavior video from camera 68 (source file sub-0236_ses-20260401T130419_cam68_video.avi). Not synchronized to the neural clock: 2 more frames than trigger pulses. The series starts at a provisional 0.0 s and runs at the file's header frame rate (14 frames, 12 pulses).",
           "device": "BlackflyS_cam68",
           "external_file": [
             "../sub-0236/sub-0236_ses-20260401T130419_cam68_video.avi"
           ],
-          "num_samples": 6,
+          "num_samples": 14,
           "rate": 30.0,
-          "starting_time": 0.0
-        },
-        "CalibrationVideoCam14": {
-          "device": "BlackflyS_cam14",
-          "external_file": [
-            "../sub-0236/sub-0236_ses-20260401T130419_cam14_calibration.avi"
-          ],
-          "num_samples": 3,
-          "rate": 30.0,
-          "starting_time": 0.0
-        },
-        "CalibrationVideoCam46": {
-          "device": "BlackflyS_cam46",
-          "external_file": [
-            "../sub-0236/sub-0236_ses-20260401T130419_cam46_calibration.avi"
-          ],
-          "num_samples": 3,
-          "rate": 30.0,
-          "starting_time": 0.0
-        },
-        "CalibrationVideoCam58": {
-          "device": "BlackflyS_cam58",
-          "external_file": [
-            "../sub-0236/sub-0236_ses-20260401T130419_cam58_calibration.avi"
-          ],
-          "num_samples": 3,
-          "rate": 30.0,
-          "starting_time": 0.0
-        },
-        "CalibrationVideoCam67": {
-          "device": "BlackflyS_cam67",
-          "external_file": [
-            "../sub-0236/sub-0236_ses-20260401T130419_cam67_calibration.avi"
-          ],
-          "num_samples": 3,
-          "rate": 30.0,
-          "starting_time": 0.0
-        },
-        "CalibrationVideoCam68": {
-          "device": "BlackflyS_cam68",
-          "external_file": [
-            "../sub-0236/sub-0236_ses-20260401T130419_cam68_calibration.avi"
-          ],
-          "num_samples": 3,
-          "rate": 30.0,
-          "starting_time": 0.0
+          "starting_time": 0.0,
+          "timestamps": null
         }
       }
     }
