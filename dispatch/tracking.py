@@ -97,6 +97,7 @@ def utc_stamp() -> str:
 @dataclass
 class TrackingDataset:
     root: Path
+    refresh_images: bool = True
     _images: dict[str, TrackedImage] = field(default_factory=dict)
 
     def check(self) -> None:
@@ -109,7 +110,8 @@ class TrackingDataset:
     def image(self, *, image: str, dry_run: bool) -> TrackedImage:
         """The local .sif for *image*, (re)building it first when the tag
         now points at a digest the dataset hasn't recorded. Resolved once
-        per image per dispatch run."""
+        per image per dispatch run. Without *refresh_images*, the image the
+        dataset records is used as it is."""
         if image in self._images:
             return self._images[image]
         name = container_name(image)
@@ -117,6 +119,10 @@ class TrackingDataset:
         if dry_run:
             log.info("[dry-run] would resolve %s and refresh %s if its digest moved", image, path)
             return TrackedImage(name=name, path=path, url=image)
+        if not self.refresh_images:
+            tracked = self.recorded_image(name=name, image=image)
+            self._images[image] = tracked
+            return tracked
 
         url = resolve_digest(image)
         config = read_container_config(self.root / ".datalad" / "config").get(name, {})
@@ -152,6 +158,18 @@ class TrackingDataset:
             run(add_cmd, cwd=self.root, dry_run=False)
         tracked = TrackedImage(name=name, path=path, url=url)
         self._images[image] = tracked
+        return tracked
+
+    def recorded_image(self, *, name: str, image: str) -> TrackedImage:
+        """The image the dataset records under *name*, which must be there already."""
+        path = self.root / ENVS_DIRNAME / f"{name}.sif"
+        config = read_container_config(self.root / ".datalad" / "config").get(name, {})
+        if "updateurl" not in config or not path.exists():
+            raise TrackingError(
+                f"{image} is not in the tracking dataset at {self.root} yet. "
+                "Run dispatch with --images against the dataset first."
+            )
+        tracked = TrackedImage(name=name, path=path, url=config["updateurl"])
         return tracked
 
     @property
