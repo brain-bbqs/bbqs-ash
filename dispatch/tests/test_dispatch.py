@@ -988,3 +988,78 @@ def test_main_pinned_leaves_the_tracking_dataset_images_as_recorded(tmp_path, mo
 
     (kwargs,) = calls
     assert kwargs["tracking"].refresh_images is False
+
+
+SELECTABLE = [
+    make_project(lab="solo"),
+    make_project(lab="multi", project="one"),
+    make_project(lab="multi", project="two"),
+    make_project(lab="both"),
+    make_project(lab="both", project="extra"),
+]
+
+
+@pytest.mark.parametrize(
+    ("wanted", "exact", "expected"),
+    [
+        (["multi/two"], False, ["multi/two"]),
+        (["multi"], False, ["multi/one", "multi/two"]),
+        (["solo"], False, ["solo"]),
+        (["both"], False, ["both", "both/extra"]),
+        (["both"], True, ["both"]),
+        (["multi/two", "solo", "multi", "multi/two", "solo"], False, ["solo", "multi/one", "multi/two"]),
+    ],
+)
+def test_select_projects_matches_exact_keys_and_lab_names(wanted, exact, expected):
+    selected, unknown = dispatch.select_projects(SELECTABLE, wanted=wanted, exact=exact)
+
+    assert [p.key for p in selected] == expected
+    assert unknown == []
+
+
+@pytest.mark.parametrize(
+    ("wanted", "exact", "expected"),
+    [
+        (["bogus", "multi", "nope"], False, ["bogus", "nope"]),
+        (["multi/three"], False, ["multi/three"]),
+        (["multi"], True, ["multi"]),
+    ],
+)
+def test_select_projects_reports_names_matching_no_key_or_lab(wanted, exact, expected):
+    _, unknown = dispatch.select_projects(SELECTABLE, wanted=wanted, exact=exact)
+
+    assert unknown == expected
+
+
+def test_main_only_runs_every_project_of_a_named_lab_once(tmp_path, monkeypatch):
+    repo_root = make_repo(tmp_path)
+    (repo_root / "dispatch").mkdir()
+    (repo_root / "dispatch" / "projects.json").write_text(
+        json.dumps(
+            {
+                "projects": [
+                    {
+                        "lab": "test-lab",
+                        "project": name,
+                        "incoming_dandiset_id": "000001",
+                        "standardized_dandiset_id": "000002",
+                        "script_path": "labs/test-lab/code/convert.py",
+                        "convert_command": ["python3"],
+                    }
+                    for name in ("one", "two")
+                ]
+            }
+        )
+    )
+    (repo_root / "dispatch" / "sessions.json").write_text(
+        '{"labs": {"test-lab/one": {"include": ["one/*"]}, "test-lab/two": {"include": ["two/*"]}}}'
+    )
+    ran = []
+    monkeypatch.setattr(dispatch, "process_project", lambda project, **kwargs: ran.append(project.key))
+
+    argv = ["--repo-root", str(repo_root), "--dry-run", "--only", "test-lab", "--only", "test-lab/two"]
+    assert dispatch.main(argv) == 0
+    assert ran == ["test-lab/one", "test-lab/two"]
+
+    assert dispatch.main(["--repo-root", str(repo_root), "--dry-run", "--only", "bogus"]) == 2
+    assert ran == ["test-lab/one", "test-lab/two"]

@@ -1,6 +1,6 @@
 # dispatch
 
-Cron entrypoint for the `ember-incoming` → `ember-standardized` ingest pipeline, invoked on a schedule by the self-hosted runners in [`ash-runner`](https://github.com/brain-bbqs-runners/ash-runner) (see that repo's `.github/workflows/scheduled_ingest.yml`). The runner calls it once per project, with `--only`, and runs different projects at the same time.
+Cron entrypoint for the `ember-incoming` → `ember-standardized` ingest pipeline, invoked on a schedule by the self-hosted runners in [`ash-runner`](https://github.com/brain-bbqs-runners/ash-runner) (see that repo's `.github/workflows/scheduled_ingest.yml`). The runner calls it once per project, with `--only` and `--exact`, and runs different projects at the same time.
 It is repo-level infra, not a lab — it doesn't do any conversion itself, it just drives each registered project's own conversion script.
 
 ## What one run does, per registered project
@@ -108,9 +108,15 @@ python3 dispatch/dispatch.py --dry-run   # or drop --dry-run to actually run
 
 `--incoming-root`/`--standardized-root` default to `ember-incoming`/`ember-standardized` siblings of `--repo-root`, created as needed — no path required for the common case. Pass them explicitly to put the data somewhere else. Whatever is supplied or defaulted is always resolved to an absolute path before use (a relative one would reach `APPTAINER_BIND` as a relative host path). `--tracking` likewise defaults to an `ember-tracking` sibling, which must already be a clone of the tracking dataset (see below) for anything but `--dry-run`.
 
-Useful flags: `--only <project key>` (repeatable, restrict to specific projects — a lab name, or `<lab>/<project>`), `--limit <n>` (convert at most `n` sessions per project, newest first), `--skip-download` (convert a full local copy in one pass instead), `--skip-upload`, `--attempts <n>` and `--backoff <minutes,...>` (upload retries, see step 4.3), `--dry-run` (log every action, touch nothing), `--repo-root` (defaults to this checkout), `--registry` (defaults to `dispatch/projects.json`), `--sessions` (defaults to `dispatch/sessions.json`), `--dandi-image` (defaults to `ghcr.io/brain-bbqs/dandi-cli:latest`, this repo's own `dispatch/containers/dandi.Dockerfile`), `--tracking` (defaults to `ember-tracking`), `--reserve <GB>` (see "Disk" below), `--images` (only bring the selected projects' images up to date in `--tracking`, then exit) and `--pinned` (use the images exactly as `--tracking` records them, never resolving their tags, for a tracking worktree whose images an `--images` call keeps current).
+Useful flags: `--only <key or lab>` (repeatable, restrict to specific projects — see "Selecting projects" below), `--exact` (match `--only` against project keys alone), `--limit <n>` (convert at most `n` sessions per project, newest first), `--skip-download` (convert a full local copy in one pass instead), `--skip-upload`, `--attempts <n>` and `--backoff <minutes,...>` (upload retries, see step 4.3), `--dry-run` (log every action, touch nothing), `--repo-root` (defaults to this checkout), `--registry` (defaults to `dispatch/projects.json`), `--sessions` (defaults to `dispatch/sessions.json`), `--dandi-image` (defaults to `ghcr.io/brain-bbqs/dandi-cli:latest`, this repo's own `dispatch/containers/dandi.Dockerfile`), `--tracking` (defaults to `ember-tracking`), `--reserve <GB>` (see "Disk" below), `--images` (only bring the selected projects' images up to date in `--tracking`, then exit) and `--pinned` (use the images exactly as `--tracking` records them, never resolving their tags, for a tracking worktree whose images an `--images` call keeps current).
 
 A run is safe to repeat: with nothing new and an unchanged conversion script, every project costs two asset listings and nothing else. The only exception is a project whose last upload never succeeded, which retries it.
+
+### Selecting projects
+
+Each `--only` value selects the project with that exact key, or every project of the lab it names. `--only talmo/slap-2m` selects one Talmo project. `--only talmo` selects both. A lab registered both with and without a project name, like `sanes`, matches all of its entries by lab name, the bare `sanes` one included. Values may repeat or overlap, and each project still runs once, in registry order. A value that matches no key and no lab stops dispatch with exit code 2.
+
+`--exact` turns the lab-name match off, so `--only sanes --exact` selects only the project keyed `sanes`. The runner passes it, because each of its jobs runs exactly one project.
 
 ### Disk
 
