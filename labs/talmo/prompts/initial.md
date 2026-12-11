@@ -422,3 +422,52 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - Added `tests/test_bids_validity.py` to this lab and to Kemere. It runs the BIDS validator against the BEP047 schema that the proposal's pull request publishes in its preview docs, as `bids-examples` does.
 - For this lab it finds every dataset below each study root and validates each from its own root. The validator's own `--recursive` flag was tried and not used: it descends only into `derivatives/`, so it never reaches `sourcedata/rawbids/`, and it does not apply the derivative's `.bidsignore`.
 - The preview host is not reachable from the build sandbox, so the tests were run there against a local export of the same pull request, through `BIDS_SCHEMA`.
+
+---
+
+## Request 21 — Dandiset metadata, license, and a leaner study
+
+> Some minor improvements need for talmo slap/dyad datasets
+>
+> mostly need you to programatically set (likely from some YAML file on the repo) the Dandiset metadata; it has award number which is good; need to add contributors (as seen from the papers); fine to just say 'brain' for anatomy, or possibly 'body' if there is a reference for that? this is not neural in basis but DANDI is really pushing anatomy these days
+
+> also add me as data curator dcite role, not included in citation. talmo is contact person
+
+> also gotta set license. inherit from HF version, or IDT DANDI allows MIT but CC-BY 4.0 is fine too
+
+> also I think the README under docs/ might need to be updated
+
+> also qc_sessions.tsv seems like it might have inconsistnet number of cols
+
+> do we require the sex column in participants.tsv under sourcedata/rawbids? since they are all `n/a` since it is technically a cohort as documented by the subjects table in the docs
+
+> are the notes column ever not n/a in the sessions.tsv files?
+
+> (on https://dandi.emberarchive.org/dandiset/000643 that is)
+
+> (LMK if you need API token)
+
+> evaluate the dataset for the BIDS inheritance principle as well; it would be nice if there's anything we can 'percolate up' (there should be some helper functions in bids-utils for this but IDK if it works for BEP047)
+
+> would it be at all possible to consolidate the many derivative outputs for the luc3d pipeline into NWB? the pose predictions, metadata? Maybe not the calibrations, idk
+
+> also if you are the one minting all those JSON files next to the .h5 and .slp files it feels excessive for a derivatives dataset
+
+> also overall output dataset needs to be claened up - looks like rawbids is repeated, should be under sourcedata only
+
+### What happened
+
+- `code/dandiset_metadata.yaml` now holds the DANDI metadata of both dandisets, set with the new `dispatch/dandiset_metadata.py`. The contributors are the 16 preprint authors in order, with the roles its author contributions name: Mimica collected and curated MouseDyad-10M under Murthy, and Oline collected SLAP-2M under Falkner. Pereira is the contact person, with the email and Salk ROR of his entry in dandiset `000564`. The requester is a data curator outside the citation. Every funder of the acknowledgments is listed, with its award number where it has one. The existing U01DA063581 entry is kept.
+- Anatomy is "multicellular organism" (UBERON:0000468), UBERON's term for the whole body, which the pose covers. MouseDyad-10M adds "brain" (UBERON:0000955), since its females had Esr1+ periaqueductal gray neurons ablated. The ontology service was not reachable from the build sandbox, so the two identifiers were not looked up there.
+- The archive offers only CC0 1.0, CC-BY 4.0 and CC-BY-NC-SA 4.0, not MIT, so both dandisets and the BIDS `License` are now CC-BY 4.0, the preprint's license. Q9's license part is resolved.
+- Both drafts were `Invalid` for lacking a license. After `--apply` both are `Valid`.
+- "The README under docs/" was read as the lab README the converter copies into each study's `docs/`. It describes the deposit's layout, CSV names and 56 sessions. It is now headed by a note saying so, pointing at this study's layout, and naming the session the lab excluded.
+- `qc_sessions.csv` ends in an `issues` column that is empty in every row of both collections, so every line of the TSV ended in a bare tab, which viewers that trim lines read as one column short. `qc_views.csv` and `master_sheet.tsv` have empty cells too. Every table written to `docs/` now has `n/a` in its empty cells, as BIDS requires. Headers stay as the lab wrote them.
+- BIDS only recommends `sex` in `participants.tsv`. It was a constant placeholder there (`U` for every pair, `O` for every cohort), so the column is gone. Each animal's sex stays in `sourcedata/mice.tsv`.
+- `notes` in `sessions.tsv` of `000643` is filled for two of 55 sessions: `20250904_140306` (fragmented 2D of camera 21372316) and `20250905_203607` (elevated triangulation error). In SLAP-2M it is always `n/a`, since its known issues are not per session. It was left in place.
+- Inheritance, measured on the real sidecars. The scans and sessions sidecars were identical in every subject and session, so each is now one `scans.json` and `sessions.json` at the raw dataset's root. Of the video sidecar keys, only what comes from the config moves to a root `video.json`: camera make and model, `StartTime`, `Synchronization` and SLAP-2M's `SourceEncoding`. The ffprobe fields were also constant on the real data, but stay per video, since a converter that sees one session at a time cannot know that.
+- `bids-utils` (0.1.2) has `aggregate_metadata`, which hoists keys identical across all sidecars of one suffix to their common parent. It is purely name-based, so it would run on BEP047 names, but it was not used: the converter writes the shared sidecars itself, so a rerun does not undo them.
+- The derivative's per-file sidecars, minted by the converter and repeating the description, units and skeleton beside every file, are gone. One sidecar per kind sits at the derivative's root instead. What varied per file is in the raw dataset already: frame rate in the video sidecars, source folder and track names in `sessions.tsv`. All calibration files share one `calibration.json`, since BIDS allows one applicable sidecar per level.
+- The validator cannot run in the build sandbox, so CI is the first to check the root sidecars.
+- The archive still held every earlier layout: a top-level `rawbids/`, the derivative's `beh/` folders, the documents under `sourcedata/` and SLAP-2M's `sub-multi`. The new `dispatch/prune_assets.py` deleted them, 1,948 assets from `000643` and 5,638 from `000642`. Every video and pose file among them had an identical copy in the current layout. Only superseded metadata files were unique. The per-file sidecars this request retires are to be deleted the same way once dispatch has reconverted every session.
+- NWB was assessed, not started. It is possible with `ndx-pose`: each session's per-camera 2D SLEAP files and its 3D pose as `PoseEstimation` containers sharing one `Skeleton`, the cameras as devices, and the videos linked as external files. The anipose calibrations have no NWB type, so they would stay as TOML beside the NWB files or need a lab extension. That is a new conversion with its own plan, not part of this change.

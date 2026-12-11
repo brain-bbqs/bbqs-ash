@@ -1,6 +1,6 @@
 ---
 name: lab-register
-description: Wire a scaffolded BRAIN-BBQS lab or project into this repository's shared machinery, covering the dispatch registries (projects.json, sessions.json), CI image registration in container_images.yml, the dev-environment job in test.yml, and the README entries. Use it after lab-scaffold, and also whenever someone asks to register a lab, hook a conversion into dispatch or the cron runner, record dandiset ids, or publish a lab's container image. Registration is complete only when the dispatch tests pass and a dry run resolves the new entry.
+description: Wire a scaffolded BRAIN-BBQS lab or project into this repository's shared machinery, covering the dispatch registries (projects.json, sessions.json), CI image registration in container_images.yml, the dev-environment job in test.yml, the README entries, and the standardized dandiset's own metadata. Use it after lab-scaffold, and also whenever someone asks to register a lab, hook a conversion into dispatch or the cron runner, record dandiset ids, or publish a lab's container image. Registration is complete only when the dispatch tests pass and a dry run resolves the new entry.
 ---
 
 # Lab register
@@ -56,6 +56,12 @@ Add the lab to the Layout block, one line in the established format: lab key, a 
 ## 6. `dispatch/README.md`
 
 Append a note paragraph in the "Adding a project" section stating the registration facts and its readiness, matching the existing notes: the dandiset ids, what the registered command does, and any registry setting that needed thought (a session glob, `upload_validation`). Keep it to what dispatch needs. How the conversion works and what in its output is provisional belong in the lab README, which the note points to. Be explicit when the project is not yet ready for a real cron run, including how to keep the runner off it (`--only` the ready projects, or leave the incoming dandiset empty so discovery finds nothing).
+
+## 7. Dandiset metadata
+
+Write `labs/<lab>/code/dandiset_metadata.yaml` for the standardized dandisets: license, contributors (the paper's authors in order, with the roles its author contributions name, and one contact person with an email), funders with award numbers, an `about` anatomy term and related resources such as the paper. Keep any award the dandiset already carries. Cite the source of each value beside it, and keep the file out of every `convert_command` so that editing it never reconverts. Talmo's is the precedent. Check the change with `python3 dispatch/dandiset_metadata.py <file>`, apply it with `--apply`, and see that the archive reports the draft `Valid`.
+
+`dandi upload` never deletes. When a registered converter's output layout changes after a real upload, delete the old layout's files with `dispatch/prune_assets.py` once the new ones are up, and read its report of files that hold the only copy of their content first (Talmo).
 
 ## Placeholders and readiness
 

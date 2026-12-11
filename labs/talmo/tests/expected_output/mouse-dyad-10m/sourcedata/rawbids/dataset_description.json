@@ -2,7 +2,7 @@
   "Name": "MouseDyad-10M videos",
   "DatasetType": "raw",
   "BIDSVersion": "1.11.2",
-  "License": "MIT",
+  "License": "CC-BY-4.0",
   "Authors": [
     "Eric J. Leonardis",
     "Stefan N. Oline",

@@ -1,6 +1,6 @@
 {
   "filename": {
-    "Description": "Path to the video, relative to the directory of this file."
+    "Description": "Path to the video, relative to the directory of the scans.tsv."
   },
   "acq_time": {
     "Description": "Start of acquisition, from the timestamp in the source names. Local time of the acquisition computer. The source carries no timezone."
