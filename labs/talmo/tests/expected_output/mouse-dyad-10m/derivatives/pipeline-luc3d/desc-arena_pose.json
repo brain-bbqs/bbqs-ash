@@ -1,0 +1,37 @@
+{
+  "Description": "3D pose, translated and rotated into the arena frame with z as height and the floor at z = 0. Axes of `tracks` are (frame, animal, node, xyz). Each session's track names are in the sessions.tsv of its subject in sourcedata/rawbids/.",
+  "Units": "m",
+  "TrackSexes": [
+    "M",
+    "F"
+  ],
+  "Skeleton": {
+    "NodeNames": [
+      "Nose",
+      "Ear_R",
+      "Ear_L",
+      "TTI",
+      "TailTip",
+      "Head",
+      "Trunk",
+      "Tail_0",
+      "Tail_1",
+      "Tail_2",
+      "Shoulder_left",
+      "Shoulder_right",
+      "Haunch_left",
+      "Haunch_right",
+      "Neck"
+    ],
+    "Edges": [
+      [
+        "TTI",
+        "Head"
+      ],
+      [
+        "Head",
+        "Nose"
+      ]
+    ]
+  }
+}

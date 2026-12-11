@@ -37,6 +37,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 import traceback
 from fractions import Fraction
 from pathlib import Path
@@ -56,10 +57,8 @@ DERIVATIVE_DATASET = "derivatives/pipeline-luc3d"
 STUDY_DOCUMENTS_DIRECTORY = "docs"
 DERIVATIVE_DOCUMENTS_DIRECTORY = "derivatives/pipeline-luc3d"
 DERIVATIVE_DOCUMENTS = {"mouse_skeleton.toml"}
+LAB_README = "README.md"
 RAW_LINK_NAME = "rawbids"
-
-# Largest array whose values are written into a sidecar. Node and track names fit, pose data does not.
-MAX_INLINE_ELEMENTS = 64
 
 H264_PROFILE_IDC = {
     "Constrained Baseline": "4240",
@@ -272,7 +271,6 @@ def build_video_sidecar(*, probe: dict[str, Any], path: Path) -> dict[str, Any]:
     sidecar: dict[str, Any] = {}
     if duration is not None:
         sidecar["RecordingDuration"] = round(float(duration), 6)
-    sidecar["StartTime"] = 0
     sidecar["VideoCodec"] = stream.get("codec_name")
     if stream.get("codec_name") == "h264" and rfc6381_h264(stream):
         sidecar["VideoCodecRFC6381"] = rfc6381_h264(stream)
@@ -307,7 +305,7 @@ def camera_calibration_block(*, calibration_path: Path, camera: str, ctx: Contex
 
 
 # ---------------------------------------------------------------------------
-# Pose file metadata
+# Pose file contents
 # ---------------------------------------------------------------------------
 
 
@@ -320,65 +318,6 @@ def _plain(value: Any, /) -> Any:
     if isinstance(value, (list, tuple)):
         return [_plain(item) for item in value]
     return value
-
-
-def _maybe_json(text: Any, /) -> Any:
-    if isinstance(text, str) and text[:1] in "{[":
-        try:
-            return json.loads(text)
-        except ValueError:
-            return text
-    return text
-
-
-def summarize_hdf5(path: Path, /) -> dict[str, Any]:
-    """Every dataset's shape and type, plus the values of the small ones (names, rates, provenance)."""
-    datasets: dict[str, Any] = {}
-
-    def visit(name: str, node: Any) -> None:
-        if not isinstance(node, h5py.Dataset):
-            return
-        entry: dict[str, Any] = {"Shape": list(node.shape), "DataType": str(node.dtype)}
-        for attribute, value in node.attrs.items():
-            if attribute != "json":
-                entry[attribute] = _plain(value)
-        is_text = node.dtype.kind in "SOU"
-        if node.dtype.names is None and node.size <= MAX_INLINE_ELEMENTS and (is_text or node.size <= 2):
-            entry["Value"] = _maybe_json(_plain(node[()]))
-        datasets[name] = entry
-
-    with h5py.File(path, "r") as file:
-        file.visititems(visit)
-    return datasets
-
-
-def summarize_slp(path: Path, /) -> dict[str, Any]:
-    """What a SLEAP labels file says about itself, without loading its points."""
-    with h5py.File(path, "r") as file:
-        metadata = json.loads(_plain(file["metadata"].attrs["json"]))
-        videos = [json.loads(_plain(entry)) for entry in file["videos_json"][()]]
-        tracks = [json.loads(_plain(entry)) for entry in file["tracks_json"][()]] if "tracks_json" in file else []
-        summary = {
-            "FormatVersion": metadata.get("version"),
-            "LabeledFrameCount": int(file["frames"].shape[0]),
-            "InstanceCount": int(file["instances"].shape[0]),
-            "TrackNames": [track[1] for track in tracks],
-            "Videos": [video.get("filename") or video.get("backend", {}).get("filename") for video in videos],
-            "Provenance": metadata.get("provenance") or {},
-        }
-    return summary
-
-
-def describe_file(path: Path, /) -> dict[str, Any]:
-    if path.name.endswith(".slp"):
-        description = {"Format": "SLEAP labels (HDF5)", **summarize_slp(path)}
-    elif path.name.endswith(".h5"):
-        description = {"Format": "HDF5", "Datasets": summarize_hdf5(path)}
-    elif path.name.endswith(".toml"):
-        description = {"Format": "TOML"}
-    else:
-        description = {}
-    return description
 
 
 def load_skeleton(path: Path, /) -> dict[str, Any]:
@@ -416,8 +355,11 @@ def emit_video(
     camera: str,
     extra: dict[str, Any],
     outcome: SessionOutcome,
-) -> tuple[str, dict[str, Any]]:
-    """Place one camera's video in the raw dataset with its sidecar. Returns its name and sidecar."""
+) -> str:
+    """Place one camera's video in the raw dataset with its sidecar. Returns its name.
+
+    The sidecar holds what this video measures or names. What every video shares is in the raw
+    dataset's root ``video.json`` (see ``write_dataset_files``)."""
     stem = f"{session_stem(subject=subject, session=session)}_recording-{recording_label(camera)}_video"
     directory = session_directory(ctx=ctx, dataset=RAW_DATASET, subject=subject, session=session)
     probe = run_ffprobe(path=source, ffprobe_bin=ctx.ffprobe_bin)
@@ -433,37 +375,27 @@ def emit_video(
 
     place_file(source=source, destination=directory / f"{stem}.mp4", link=ctx.link, overwrite=ctx.overwrite)
     write_json(path=directory / f"{stem}.json", data=sidecar)
-    return f"{stem}.mp4", sidecar
+    name = f"{stem}.mp4"
+    return name
 
 
 def emit_derivative(
-    *,
-    ctx: Context,
-    dataset: str,
-    subject: str,
-    session: str,
-    entities: str,
-    suffix: str,
-    sources: list[Path],
-    description: str,
-    videos: list[str],
-    extra: dict[str, Any],
+    *, ctx: Context, subject: str, session: str, entities: str, suffix: str, sources: list[Path]
 ) -> None:
-    """Place the native files of one derivative under a shared BIDS stem, with one sidecar for them."""
+    """Place the native files of one derivative under a shared BIDS stem.
+
+    They get no sidecar of their own. One sidecar per kind at the derivative's root describes them all
+    (see ``derivative_sidecars``)."""
     stem = f"{session_stem(subject=subject, session=session)}{entities}_{suffix}"
-    directory = session_directory(ctx=ctx, dataset=dataset, subject=subject, session=session)
-    files: dict[str, Any] = {}
+    directory = session_directory(ctx=ctx, dataset=DERIVATIVE_DATASET, subject=subject, session=session)
+    names = set()
     for source in sources:
         extension = ".slp" if source.name.endswith(".slp") else source.suffix
         name = f"{stem}{extension}"
-        if name in files:
+        if name in names:
             raise SourceDataError(f"Two source files map to {name}")
+        names.add(name)
         place_file(source=source, destination=directory / name, link=ctx.link, overwrite=ctx.overwrite)
-        files[name] = {"SourceFile": relative_source(path=source, ctx=ctx), **describe_file(source)}
-
-    raw_prefix = f"bids:{RAW_LINK_NAME}:sub-{subject}/ses-{session}/beh/"
-    sidecar = {"Description": description, "Sources": [raw_prefix + video for video in videos], **extra, "Files": files}
-    write_json(path=directory / f"{stem}.json", data=sidecar)
 
 
 def only_match(*, directory: Path, pattern: str, what: str) -> Path:
@@ -485,20 +417,19 @@ def write_scans(*, ctx: Context, subject: str, session: str, videos: list[str], 
     stem = session_stem(subject=subject, session=session)
     directory = ctx.output_dir / RAW_DATASET / f"sub-{subject}" / f"ses-{session}"
     rows = [{"filename": f"beh/{video}", "acq_time": acq_time} for video in sorted(videos)]
-    write_json(
-        path=directory / f"{stem}_scans.json",
-        data={
-            "filename": {"Description": "Path to the video, relative to the directory of this file."},
-            "acq_time": {
-                "Description": (
-                    "Start of acquisition, from the timestamp in the source names. Local time of the "
-                    "acquisition computer. The source carries no timezone."
-                )
-            },
-        },
-    )
     # Written last. Its presence marks the session as converted.
     write_tsv(path=directory / f"{stem}_scans.tsv", columns=["filename", "acq_time"], rows=rows)
+
+
+SCANS_SIDECAR = {
+    "filename": {"Description": "Path to the video, relative to the directory of the scans.tsv."},
+    "acq_time": {
+        "Description": (
+            "Start of acquisition, from the timestamp in the source names. Local time of the acquisition "
+            "computer. The source carries no timezone."
+        )
+    },
+}
 
 
 def scans_path(*, ctx: Context, subject: str, session: str) -> Path:
@@ -539,7 +470,6 @@ DYAD_PARTICIPANT_COLUMNS = [
     "strain",
     "strain_supplier",
     "strain_supplier_code",
-    "sex",
     "male_id",
     "female_id",
     "male_genotype",
@@ -650,20 +580,17 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
 
     videos: dict[str, str] = {}
     timestamps = set()
-    pose_frame_rate = roster["frame_rate"]
-    skeleton = {"Skeleton": ctx.skeleton} if ctx.skeleton else {}
     for camera in cameras:
         camera_dir = session_dir / camera
         video = only_match(directory=camera_dir, pattern="*.mp4", what="video")
         timestamp = video.stem.split("-")[-1]
         timestamps.add(timestamp)
         extra = {
-            **ctx.settings.get("camera", {}),
             "DeviceSerialNumber": camera,
-            "Synchronization": {"Description": ctx.dataset["synchronization"], "SourceTimestamp": timestamp},
+            "SourceTimestamp": timestamp,
             "CameraCalibration": camera_calibration_block(calibration_path=calibration, camera=camera, ctx=ctx),
         }
-        videos[camera], video_sidecar = emit_video(
+        videos[camera] = emit_video(
             ctx=ctx, source=video, subject=subject, session=session, camera=camera, extra=extra, outcome=outcome
         )
         handled.add(video)
@@ -682,15 +609,11 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         handled.update(tracks)
         emit_derivative(
             ctx=ctx,
-            dataset=DERIVATIVE_DATASET,
             subject=subject,
             session=session,
             entities=f"_recording-{recording_label(camera)}_desc-predictions",
             suffix="pose",
             sources=tracks,
-            description=ctx.dataset["pose_2d_description"],
-            videos=[videos[camera]],
-            extra={"Units": "pixel", "SamplingFrequency": video_sidecar.get("VideoFrameRate"), **skeleton},
         )
 
     if len(timestamps) != 1:
@@ -698,68 +621,20 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
     acq_time = iso_from_label(timestamps.pop())
     all_videos = [videos[camera] for camera in cameras]
 
-    emit_derivative(
-        ctx=ctx,
-        dataset=DERIVATIVE_DATASET,
-        subject=subject,
-        session=session,
-        entities="_desc-arena",
-        suffix="pose",
-        sources=[pose3d],
-        description=(
-            "3D pose, translated and rotated into the arena frame with z as height and the floor at z = 0. "
-            "Axes of `tracks` are (frame, animal, node, xyz)."
-        ),
-        videos=all_videos,
-        extra={
-            "Units": ctx.dataset["pose_units_3d"],
-            "SamplingFrequency": pose_frame_rate,
-            "TrackNames": roster["track_names"],
-            "TrackSexes": sexes,
-            **skeleton,
-        },
-    )
-    emit_derivative(
-        ctx=ctx,
-        dataset=DERIVATIVE_DATASET,
-        subject=subject,
-        session=session,
-        entities="",
-        suffix="calibration",
-        sources=[calibration],
-        description="Camera intrinsics, distortion and extrinsics in anipose/sleap-anipose format.",
-        videos=all_videos,
-        extra={},
-    )
+    emit_derivative(ctx=ctx, subject=subject, session=session, entities="_desc-arena", suffix="pose", sources=[pose3d])
+    emit_derivative(ctx=ctx, subject=subject, session=session, entities="", suffix="calibration", sources=[calibration])
     handled.add(calibration)
-    if board is not None:
-        emit_derivative(
-            ctx=ctx,
-            dataset=DERIVATIVE_DATASET,
-            subject=subject,
-            session=session,
-            entities="_desc-board",
-            suffix="calibration",
-            sources=[board],
-            description="The ChArUco board used for the calibration.",
-            videos=[],
-            extra={},
-        )
-        handled.add(board)
-    if detections is not None:
-        emit_derivative(
-            ctx=ctx,
-            dataset=DERIVATIVE_DATASET,
-            subject=subject,
-            session=session,
-            entities="_desc-detections",
-            suffix="calibration",
-            sources=[detections],
-            description="Board corners detected, triangulated and reprojected during the calibration.",
-            videos=[],
-            extra={},
-        )
-        handled.add(detections)
+    for label, path in (("board", board), ("detections", detections)):
+        if path is not None:
+            emit_derivative(
+                ctx=ctx,
+                subject=subject,
+                session=session,
+                entities=f"_desc-{label}",
+                suffix="calibration",
+                sources=[path],
+            )
+            handled.add(path)
 
     male = subjects.get(by_sex.get("M", ("", ""))[0], {})
     female = subjects.get(by_sex.get("F", ("", ""))[0], {})
@@ -787,7 +662,6 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         "strain": ctx.dataset["strain"],
         "strain_supplier": ctx.dataset["strain_supplier"],
         "strain_supplier_code": ctx.dataset["strain_supplier_code"],
-        "sex": ctx.dataset["subject_sex"],
         "male_id": by_sex.get("M", ("", ""))[0],
         "female_id": by_sex.get("F", ("", ""))[0],
         "male_genotype": clean_lab_value(male.get("genotype")),
@@ -826,7 +700,6 @@ SLAP_PARTICIPANT_COLUMNS = [
     "strain_supplier",
     "strain_supplier_code",
     "genotype",
-    "sex",
     "animals",
     *SLAP_COAT_COLUMNS,
 ]
@@ -850,35 +723,21 @@ def strain_fields(groups: list[dict[str, Any]], /) -> dict[str, str]:
 
 
 # (glob inside a camera folder, derivative dataset, desc label, description)
+# (source file patterns, desc label) of what a camera folder may hold.
 SLAP_CAMERA_PRODUCTS = [
-    (
-        ["*.predictions.proofread.slp", "*.predictions.proofread.slp.analysis.h5"],
-        DERIVATIVE_DATASET,
-        "proofread",
-        "Proofread 2D SLEAP tracks of this camera.",
-    ),
-    (
-        ["*.mp4.predictions.slp"],
-        DERIVATIVE_DATASET,
-        "predictions",
-        "2D predictions of this camera, not proofread. For side and sideL they come from a separate side-camera model.",
-    ),
-    (
-        ["*.reprojections.slp", "*.reprojections.slp.h5"],
-        DERIVATIVE_DATASET,
-        "reprojections",
-        "The 3D pose reprojected into this camera, as SLEAP labels.",
-    ),
+    (["*.predictions.proofread.slp", "*.predictions.proofread.slp.analysis.h5"], "proofread"),
+    (["*.mp4.predictions.slp"], "predictions"),
+    (["*.reprojections.slp", "*.reprojections.slp.h5"], "reprojections"),
 ]
 
-# (file name, desc label, suffix, description, carries pose units)
+# (file name, desc label, suffix) of what a session folder may hold.
 SLAP_SESSION_PRODUCTS = [
-    ("points3d.h5", "camera", "pose", "3D pose in the calibration (camera) frame.", True),
-    ("aligned_points3d.h5", "arena", "pose", "3D pose aligned to the arena.", True),
-    ("aligned_cage_points3d.h5", "arenalandmarks", "pose", "The arena landmarks in the aligned frame.", True),
-    ("reprojections.h5", "reprojections", "pose", "The 3D pose reprojected into every camera, in pixels.", False),
-    ("calibration.toml", "", "calibration", "Camera intrinsics, distortion and extrinsics in anipose format.", False),
-    ("alignment.toml", "arena", "calibration", "The transform from the calibration frame to the arena.", False),
+    ("points3d.h5", "camera", "pose"),
+    ("aligned_points3d.h5", "arena", "pose"),
+    ("aligned_cage_points3d.h5", "arenalandmarks", "pose"),
+    ("reprojections.h5", "reprojections", "pose"),
+    ("calibration.toml", "", "calibration"),
+    ("alignment.toml", "arena", "calibration"),
 ]
 
 
@@ -923,27 +782,22 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
 
     handled: set[Path] = set()
     videos: dict[str, str] = {}
-    skeleton = {"Skeleton": ctx.skeleton} if ctx.skeleton else {}
-    frame_rate = None
     for camera in cameras:
         camera_dir = session_dir / camera
         video = only_match(directory=camera_dir, pattern="*_h264_CRF20_denoised.mp4", what="video")
         match = re.match(rf"{re.escape(camera)}-(\d{{14}})-", video.name)
         timestamp = slap_session_label(match.group(1)) if match else None
         extra = {
-            **ctx.settings.get("camera", {}),
             "DevicePosition": camera,
-            "Synchronization": {"Description": ctx.dataset["synchronization"], "SourceTimestamp": timestamp},
+            "SourceTimestamp": timestamp,
             "CameraCalibration": camera_calibration_block(calibration_path=calibration, camera=camera, ctx=ctx),
-            "SourceEncoding": ctx.dataset["source_encoding"],
         }
-        videos[camera], video_sidecar = emit_video(
+        videos[camera] = emit_video(
             ctx=ctx, source=video, subject=subject, session=session, camera=camera, extra=extra, outcome=outcome
         )
-        frame_rate = video_sidecar.get("VideoFrameRate")
         handled.add(video)
 
-        for patterns, dataset, label, description in SLAP_CAMERA_PRODUCTS:
+        for patterns, label in SLAP_CAMERA_PRODUCTS:
             sources = [
                 path
                 for pattern in patterns
@@ -954,41 +808,22 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
             handled.update(sources)
             emit_derivative(
                 ctx=ctx,
-                dataset=dataset,
                 subject=subject,
                 session=session,
                 entities=f"_recording-{recording_label(camera)}_desc-{label}",
                 suffix="pose",
                 sources=sources,
-                description=description,
-                videos=[videos[camera]],
-                extra={"Units": "pixel", "SamplingFrequency": frame_rate, **skeleton},
             )
 
     all_videos = [videos[camera] for camera in cameras]
-    for name, label, suffix, description, has_units in SLAP_SESSION_PRODUCTS:
+    for name, label, suffix in SLAP_SESSION_PRODUCTS:
         source = session_dir / name
         if not source.is_file():
             outcome.warnings.append(f"No {name}")
             continue
         handled.add(source)
-        extra: dict[str, Any] = {}
-        if suffix == "pose":
-            extra = {"Units": ctx.dataset["pose_units_3d"] if has_units else "pixel", "SamplingFrequency": frame_rate}
-            if label != "arenalandmarks":
-                extra.update(skeleton)
-        emit_derivative(
-            ctx=ctx,
-            dataset=DERIVATIVE_DATASET,
-            subject=subject,
-            session=session,
-            entities=f"_desc-{label}" if label else "",
-            suffix=suffix,
-            sources=[source],
-            description=description,
-            videos=all_videos,
-            extra=extra,
-        )
+        entities = f"_desc-{label}" if label else ""
+        emit_derivative(ctx=ctx, subject=subject, session=session, entities=entities, suffix=suffix, sources=[source])
 
     sheet_row = ctx.session_sheet.get(session_dir.name)
     if sheet_row is None:
@@ -1011,13 +846,99 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         "species": ctx.settings["species"],
         **strain_fields(present),
         "genotype": "; ".join(dict.fromkeys(group["genotype"] for group in present)),
-        "sex": ctx.dataset["subject_sex"],
         "animals": sum(counts.values()),
         **counts,
     }
     report_leftovers(session_dir=session_dir, handled=handled, outcome=outcome, ctx=ctx)
     write_scans(ctx=ctx, subject=subject, session=session, videos=all_videos, acq_time=acq_time)
     return outcome
+
+
+# ---------------------------------------------------------------------------
+# Derivative sidecars
+# ---------------------------------------------------------------------------
+#
+# One sidecar per kind of derivative file sits at the derivative's root and applies to every file of
+# that kind below it, by the BIDS inheritance principle. What differs per file is in the raw dataset:
+# each session's frame rate in its video sidecars, its source folder and track names in sessions.tsv.
+#
+# BIDS allows one applicable sidecar per directory level, so all calibration files share calibration.json:
+# a desc-<label>_calibration.json beside it would apply to the same files.
+
+
+def skeleton_field(ctx: Context, /) -> dict[str, Any]:
+    field = {"Skeleton": ctx.skeleton} if ctx.skeleton else {}
+    return field
+
+
+def dyad_derivative_sidecars(ctx: Context, /) -> dict[str, dict[str, Any]]:
+    skeleton = skeleton_field(ctx)
+    sidecars = {
+        "desc-predictions_pose.json": {"Description": ctx.dataset["pose_2d_description"], "Units": "pixel", **skeleton},
+        "desc-arena_pose.json": {
+            "Description": (
+                "3D pose, translated and rotated into the arena frame with z as height and the floor at z = 0. "
+                "Axes of `tracks` are (frame, animal, node, xyz). Each session's track names are in the "
+                "sessions.tsv of its subject in sourcedata/rawbids/."
+            ),
+            "Units": ctx.dataset["pose_units_3d"],
+            "TrackSexes": ctx.dataset["track_sexes"],
+            **skeleton,
+        },
+        "calibration.json": {
+            "Description": (
+                "Camera calibration in anipose/sleap-anipose format. Without a desc entity: the cameras' "
+                "intrinsics, distortion and extrinsics. desc-board: the ChArUco board used. desc-detections: "
+                "the board corners detected, triangulated and reprojected during the calibration."
+            )
+        },
+    }
+    return sidecars
+
+
+def slap_derivative_sidecars(ctx: Context, /) -> dict[str, dict[str, Any]]:
+    skeleton = skeleton_field(ctx)
+    units_3d = ctx.dataset["pose_units_3d"]
+    sidecars = {
+        "desc-proofread_pose.json": {
+            "Description": "Proofread 2D SLEAP tracks of one camera.",
+            "Units": "pixel",
+            **skeleton,
+        },
+        "desc-predictions_pose.json": {
+            "Description": (
+                "2D predictions of one camera, not proofread. For side and sideL they come from a separate "
+                "side-camera model."
+            ),
+            "Units": "pixel",
+            **skeleton,
+        },
+        "desc-reprojections_pose.json": {
+            "Description": (
+                "The 3D pose reprojected into the cameras. A file with a recording entity holds that camera's, "
+                "as SLEAP labels. The HDF5 file without one holds every camera's."
+            ),
+            "Units": "pixel",
+            **skeleton,
+        },
+        "desc-camera_pose.json": {
+            "Description": "3D pose in the calibration (camera) frame.",
+            "Units": units_3d,
+            **skeleton,
+        },
+        "desc-arena_pose.json": {"Description": "3D pose aligned to the arena.", "Units": units_3d, **skeleton},
+        "desc-arenalandmarks_pose.json": {
+            "Description": "The arena landmarks in the aligned frame.",
+            "Units": units_3d,
+        },
+        "calibration.json": {
+            "Description": (
+                "Camera calibration. Without a desc entity: the cameras' intrinsics, distortion and extrinsics, "
+                "in anipose format. desc-arena: the transform from the calibration frame to the arena."
+            )
+        },
+    }
+    return sidecars
 
 
 # ---------------------------------------------------------------------------
@@ -1030,12 +951,14 @@ LAYOUTS = {
         "convert": convert_dyad_session,
         "session_columns": DYAD_SESSION_COLUMNS,
         "participant_columns": DYAD_PARTICIPANT_COLUMNS,
+        "derivative_sidecars": dyad_derivative_sidecars,
     },
     "slap": {
         "session_glob": "sessions/*/*",
         "convert": convert_slap_session,
         "session_columns": SLAP_SESSION_COLUMNS,
         "participant_columns": SLAP_PARTICIPANT_COLUMNS,
+        "derivative_sidecars": slap_derivative_sidecars,
     },
 }
 
@@ -1051,12 +974,6 @@ COLUMN_DESCRIPTIONS = {
     "strain_supplier_code": (
         "The supplier's catalog code for each strain, in the order of the strain column. n/a for a line "
         "bred in the lab's colony."
-    ),
-    "sex": (
-        "A subject here is more than one animal and has no single sex. U (unknown) marks a MouseDyad-10M "
-        "pair, which is one male and one female. O (other) marks a SLAP-2M cohort: the lab reports that "
-        "one mouse was female and the rest male, without saying which sessions she is in. Each animal's "
-        "own sex, where known, is in sourcedata/mice.tsv."
     ),
     "genotype": "Genotype or genotypes of the animals in the subject, as the lab reports them.",
     "male_genotype": "Genotype of the male, as the lab reports it.",
@@ -1320,11 +1237,20 @@ def write_dataset_files(*, ctx: Context) -> None:
             ctx=ctx,
             body=[
                 "One video per camera per session, copied unmodified. The recording entity names the camera.",
-                "Each sidecar adds the camera's calibration block and the source file name.",
-                "The animals of each session are listed in the sessions.tsv of its subject.",
+                "Each video's sidecar holds what ffprobe measures of it, the camera's calibration block, the",
+                "source file name and the timestamp in that name (SourceTimestamp).",
+                "What every video shares, the camera model, StartTime and how the cameras are synchronized, is",
+                "in video.json at this root. By the BIDS inheritance principle it applies to every video.",
+                "scans.json and sessions.json here likewise describe the columns of every scans.tsv and",
+                "sessions.tsv. The animals of each session are listed in the sessions.tsv of its subject.",
             ],
         )
     )
+    shared_video = {"StartTime": 0, **settings.get("camera", {}), "Synchronization": dataset["synchronization"]}
+    if "source_encoding" in dataset:
+        shared_video["SourceEncoding"] = dataset["source_encoding"]
+    write_json(path=raw / "video.json", data=shared_video)
+    write_json(path=raw / "scans.json", data=SCANS_SIDECAR)
 
     root = output / DERIVATIVE_DATASET
     pipeline = [step for steps in dataset["generated_by"].values() for step in steps]
@@ -1341,7 +1267,9 @@ def write_dataset_files(*, ctx: Context) -> None:
     )
     # BIDS has no rule for these files. As OpenNeuroDerivatives datasets do, the derivative lists them in
     # a .bidsignore at its own root, the only level where the validator would otherwise reject them.
-    (root / ".bidsignore").write_text("/models\n/mouse_skeleton.toml\n*_pose.*\n*_calibration.*\n")
+    (root / ".bidsignore").write_text("/models\n/mouse_skeleton.toml\n*_pose.*\n*_calibration.*\n/calibration.json\n")
+    for sidecar_name, sidecar in LAYOUTS[dataset["layout"]]["derivative_sidecars"](ctx).items():
+        write_json(path=root / sidecar_name, data=sidecar)
     (root / "README").write_text(
         readme_text(
             title=f"{name} pose",
@@ -1354,7 +1282,11 @@ def write_dataset_files(*, ctx: Context) -> None:
                 "Files keep their native formats and bytes. The pose and calibration suffixes and the models/",
                 "folder and the skeleton file are not part of the BIDS specification, so the .bidsignore here",
                 "lists them.",
-                "Each JSON sidecar describes the files that share its name.",
+                "",
+                "Each JSON sidecar at this root describes one kind of file, and by the BIDS inheritance",
+                "principle applies to every file of that kind below it. Each file comes from the lab's folder",
+                "of the same session and, given a recording entity, camera. The videos' sidecars and each",
+                "subject's sessions.tsv in sourcedata/rawbids/ name that folder and give the frame rate.",
             ],
         )
     )
@@ -1371,15 +1303,52 @@ def copy_tree(*, source: Path, destination: Path, ctx: Context) -> int:
 
 
 def place_document(*, source: Path, directory: Path) -> None:
-    """Copy one of the lab's documents. A CSV table is written as TSV, the BIDS tabular format."""
+    """Copy one of the lab's documents. A table is written as TSV, the BIDS tabular format, with n/a in
+    the empty cells of its rows, as BIDS requires. A blank last column otherwise ends each line in a bare
+    tab, which viewers that trim lines read as one column short. The header stays as the lab wrote it."""
     directory.mkdir(parents=True, exist_ok=True)
-    if source.suffix != ".csv":
+    if source.suffix == ".csv":
+        with source.open(newline="") as stream:
+            rows = list(csv.reader(stream))
+        writer_options = {}
+    elif source.suffix == ".tsv":
+        with source.open(newline="") as stream:
+            rows = list(csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE))
+        writer_options = {"quoting": csv.QUOTE_NONE}
+    else:
         shutil.copyfile(source, directory / source.name)
         return
-    with source.open(newline="") as stream:
-        rows = list(csv.reader(stream))
+    filled = rows[:1] + [[cell if cell != "" else "n/a" for cell in row] for row in rows[1:]]
     with (directory / f"{source.stem}.tsv").open("w", newline="") as stream:
-        csv.writer(stream, delimiter="\t", lineterminator="\n").writerows(rows)
+        csv.writer(stream, delimiter="\t", lineterminator="\n", **writer_options).writerows(filled)
+
+
+def lab_readme_preface(*, ctx: Context) -> str:
+    """A note heading the lab's README, which describes the collection as the lab deposited it."""
+    dataset = ctx.dataset
+    sentences = [
+        f"This is the lab's own README for {dataset['name']}, unchanged below the line.",
+        f"It describes the collection as the lab deposited it, at `{dataset['source']}/`.",
+        f"In this BIDS study the videos are under `{RAW_DATASET}/`,",
+        f"and the pose, calibration and models under `{DERIVATIVE_DATASET}/`.",
+        f"The lab's tables are TSV files in this `{STUDY_DOCUMENTS_DIRECTORY}/` folder,",
+        "with empty cells written as `n/a`.",
+        "The `README` at the study root describes this layout.",
+    ]
+    excluded = sorted(dataset.get("excluded_sessions", {}))
+    if excluded:
+        sentences.append(f"Not converted, as the lab excluded them from its release: {', '.join(excluded)}.")
+    paragraph = textwrap.fill(
+        " ".join(sentences), width=100, initial_indent="> ", subsequent_indent="> ", break_on_hyphens=False
+    )
+    text = paragraph + "\n\n---\n\n"
+    return text
+
+
+def place_lab_readme(*, source: Path, directory: Path, ctx: Context) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    text = lab_readme_preface(ctx=ctx) + source.read_text()
+    (directory / source.name).write_text(text)
 
 
 def copy_collection_files(*, ctx: Context) -> list[str]:
@@ -1390,7 +1359,10 @@ def copy_collection_files(*, ctx: Context) -> list[str]:
         handled.add(name)
         if source.is_file():
             directory = DERIVATIVE_DOCUMENTS_DIRECTORY if name in DERIVATIVE_DOCUMENTS else STUDY_DOCUMENTS_DIRECTORY
-            place_document(source=source, directory=ctx.output_dir / directory)
+            if name == LAB_README:
+                place_lab_readme(source=source, directory=ctx.output_dir / directory, ctx=ctx)
+            else:
+                place_document(source=source, directory=ctx.output_dir / directory)
         else:
             print(f"  document not found: {name}")
     for path in ctx.lab_table_paths:
@@ -1429,10 +1401,8 @@ def write_tables(*, ctx: Context, outcomes: list[SessionOutcome]) -> None:
             columns=layout["session_columns"],
             rows=rows,
         )
-        write_json(
-            path=directory / f"sub-{subject}_sessions.json",
-            data=column_sidecar(layout["session_columns"]),
-        )
+    # Every subject's sessions.tsv has the same columns, so one sidecar at the root describes them all.
+    write_json(path=raw / "sessions.json", data=column_sidecar(layout["session_columns"]))
 
 
 # ---------------------------------------------------------------------------

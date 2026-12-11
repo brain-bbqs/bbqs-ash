@@ -50,9 +50,9 @@ authors:
   - "Mala Murthy"
   - "Annegret L. Falkner"
   - "Talmo D. Pereira"
-# Dataset cards (`license: mit`). The preprint itself is CC-BY 4.0. PROVISIONAL for the EMBER deposit,
-# which the lab has not confirmed (Q9).
-license: "MIT"
+# The requester chose CC-BY 4.0, the preprint's license (Request 21). The dataset cards say MIT, which
+# the archive does not offer. The dandiset metadata in dandiset_metadata.yaml carries the same license.
+license: "CC-BY-4.0"
 # Preprint, 4.4: "approved by the Princeton University Institutional Animal Care and Use Committee
 # and the Salk Institutional Animal Care and Use Committee".
 ethics_approvals:
@@ -87,9 +87,6 @@ datasets:
     strain: "CD-1"
     strain_supplier: "bred in the lab's colony"
     strain_supplier_code: ""
-    # A subject is one male and one female, so it has no single sex. The requester chose U, "unknown"
-    # in the DANDI vocabulary (Request 18). Each animal's own sex is in sourcedata/mice.tsv.
-    subject_sex: "U"
     lab_tables:
       subjects: "mousedyad10m_subjects.tsv"
       sessions: "mousedyad10m_sessions_subjects.tsv"
@@ -191,12 +188,9 @@ datasets:
           - "https://www.jax.org/strain/000664"
         genotype: "wild type"
         age_range: ["P12W", "P16W"]
-    # Lab reply: "There was a single female, and the rest were males", without saying which sessions
-    # she is in. A cohort of several animals has no single sex, and the requester chose O, "other" in
-    # the DANDI vocabulary (Request 18).
-    subject_sex: "O"
-    # PLACEHOLDER. The sex of each placeholder mouse in sourcedata/mice.tsv. U is "unknown". Tracked
-    # in issue 66.
+    # PLACEHOLDER. The sex of each placeholder mouse in sourcedata/mice.tsv. U is "unknown". Lab reply:
+    # "There was a single female, and the rest were males", without saying which sessions she is in.
+    # Tracked in issue 66.
     mouse_sex: "U"
     lab_tables:
       sessions: "slap2m_sessions_animals.tsv"
@@ -207,7 +201,8 @@ datasets:
       PROVISIONAL (Q6). StartTime is 0 for every camera. The lab README and the dataset card state the
       cameras are synchronized, every camera of a session has the same frame count, and the 3D pose is
       aligned to the videos by frame index. The per-camera timestamps in the file names differ by 6 to
-      18 s within a session and are kept here as SourceTimestamp. Not part of the BIDS specification.
+      18 s within a session and are kept in each video's sidecar as SourceTimestamp. Not part of the BIDS
+      specification.
     pose_units_3d: "mm"
     # Lab README, "Videos".
     source_encoding:
