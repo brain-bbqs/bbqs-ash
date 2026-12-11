@@ -161,6 +161,11 @@
       "seed": [
         "sourcedata/rawbids/participants.tsv",
         "sourcedata/rawbids/sub-*/sub-*_sessions.tsv"
+      ],
+      "retired": [
+        "derivatives/pipeline-luc3d/sub-*/ses-*/*.json",
+        "sourcedata/rawbids/sub-*/sub-*_sessions.json",
+        "sourcedata/rawbids/sub-*/ses-*/sub-*_scans.json"
       ]
     },
     "talmo/slap-2m": {
@@ -184,6 +189,11 @@
       "seed": [
         "sourcedata/rawbids/participants.tsv",
         "sourcedata/rawbids/sub-*/sub-*_sessions.tsv"
+      ],
+      "retired": [
+        "derivatives/pipeline-luc3d/sub-*/ses-*/*.json",
+        "sourcedata/rawbids/sub-*/sub-*_sessions.json",
+        "sourcedata/rawbids/sub-*/ses-*/sub-*_scans.json"
       ]
     }
   }

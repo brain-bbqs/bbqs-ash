@@ -8,7 +8,9 @@ A glob matches one path segment per segment, as in ``glob.glob``, and ``**`` mat
 segments. Before anything is deleted, the matched assets whose content no remaining asset shares are
 listed. Those are the only copies of what they hold, so a glob too broad for the layout shows up there.
 
-Without ``--apply`` it only reports. With it, the matched assets are deleted.
+Without ``--apply`` it only reports. With it, the matched assets are deleted. Dispatch deletes a project's
+``retired`` globs (sessions.json) the same way on its own, once every session is converted by the current
+code.
 
 Example CLI usage (from the repository root)
 --------------------------------------------
@@ -85,6 +87,16 @@ def delete_asset(*, dandiset_id: str, asset_id: str) -> str | None:
     return error
 
 
+def delete_assets(*, dandiset_id: str, records: list[dict[str, Any]]) -> dict[str, str]:
+    """Deletes the assets of *records*. Returns the error of each that could not be deleted, by path."""
+    with concurrent.futures.ThreadPoolExecutor(DELETE_WORKERS) as executor:
+        errors = list(
+            executor.map(lambda record: delete_asset(dandiset_id=dandiset_id, asset_id=record["asset_id"]), records)
+        )
+    failed = {record["path"]: error for record, error in zip(records, errors) if error}
+    return failed
+
+
 def report(*, matched: list[dict], unique: list[dict]) -> None:
     size = sum(record["size"] for record in matched)
     print(f"{len(matched)} assets match, {size / 1e9:.2f} GB of paths")
@@ -117,16 +129,9 @@ def main(argv: list[str] | None = None, /) -> int:
     if not args.apply or not matched:
         return 0
 
-    with concurrent.futures.ThreadPoolExecutor(DELETE_WORKERS) as executor:
-        errors = list(
-            executor.map(
-                lambda record: delete_asset(dandiset_id=args.dandiset, asset_id=record["asset_id"]),
-                matched,
-            )
-        )
-    failed = [(record["path"], error) for record, error in zip(matched, errors) if error]
+    failed = delete_assets(dandiset_id=args.dandiset, records=matched)
     print(f"deleted {len(matched) - len(failed)} assets, {len(failed)} failed")
-    for path, error in failed[:LISTED_UNIQUE]:
+    for path, error in list(failed.items())[:LISTED_UNIQUE]:
         print(f"  {path}: {error}")
     exit_code = 1 if failed else 0
     return exit_code
