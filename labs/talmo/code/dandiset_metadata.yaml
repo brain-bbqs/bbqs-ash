@@ -1,0 +1,180 @@
+# DANDI metadata of the two standardized Talmo dandisets, set on the archive by
+# dispatch/dandiset_metadata.py (see labs/talmo/README.md, "Dandiset metadata").
+#
+# Under `dandisets`, each id maps to the fields to set, in the archive's own schema
+# (https://api-dandi.emberarchive.org/api/schemas/?model=Dandiset). Each field given replaces that field
+# of the draft whole. Fields left out, such as `name` and `description`, keep their current value. The
+# other top-level keys only hold the YAML anchors both dandisets share.
+#
+# No convert_command names this file, so editing it never reconverts a session.
+#
+# Sources cited below:
+#   preprint   the author list, author contributions and acknowledgments of the LUC3D preprint, as read
+#              for Request 10 of labs/talmo/prompts/initial.md and quoted in config.yaml
+#   bioRxiv    the preprint's record in the bioRxiv API, which names Talmo D. Pereira of the Salk
+#              Institute for Biological Studies as corresponding author
+#   000564     the contributor entries of Talmo D. Pereira and Annegret L. Falkner in that EMBER dandiset,
+#              for the contact email and the ROR identifiers
+#   requester  Request 21 of labs/talmo/prompts/initial.md
+
+affiliations:
+  - &salk {schemaKey: Affiliation, name: "Salk Institute for Biological Studies", identifier: "https://ror.org/03xez1567"}
+  # config.yaml: the recording labs are at the Princeton Neuroscience Institute.
+  - &princeton {schemaKey: Affiliation, name: "Princeton University", identifier: "https://ror.org/00hx57361"}
+
+# Preprint, author list, in order. Roles from the author contributions are added per dandiset below.
+authors:
+  - &leonardis {schemaKey: Person, name: "Leonardis, Eric J.", roleName: ["dcite:Author"], includeInCitation: true}
+  - &oline {schemaKey: Person, name: "Oline, Stefan N.", roleName: ["dcite:Author"], includeInCitation: true, affiliation: [*princeton]}
+  - &tang {schemaKey: Person, name: "Tang, Isaac", roleName: ["dcite:Author"], includeInCitation: true}
+  - &park {schemaKey: Person, name: "Park, Joshua", roleName: ["dcite:Author"], includeInCitation: true}
+  - &mimica {schemaKey: Person, name: "Mimica, Bartul", roleName: ["dcite:Author"], includeInCitation: true, affiliation: [*princeton]}
+  - &maree {schemaKey: Person, name: "Maree, Liezl", roleName: ["dcite:Author"], includeInCitation: true}
+  - &afshar {schemaKey: Person, name: "Afshar, Shayan", roleName: ["dcite:Author"], includeInCitation: true}
+  - &timmermans {schemaKey: Person, name: "Timmermans, Olivia", roleName: ["dcite:Author"], includeInCitation: true}
+  - &jiang {schemaKey: Person, name: "Jiang, Jinrun", roleName: ["dcite:Author"], includeInCitation: true}
+  - &whitmire {schemaKey: Person, name: "Whitmire, Eliza", roleName: ["dcite:Author"], includeInCitation: true}
+  - &zhu {schemaKey: Person, name: "Zhu, Aaron", roleName: ["dcite:Author"], includeInCitation: true}
+  - &wines {schemaKey: Person, name: "Wines, Talisa", roleName: ["dcite:Author"], includeInCitation: true}
+  - &kay_tye {schemaKey: Person, name: "Tye, Kay M.", roleName: ["dcite:Author"], includeInCitation: true}  # codespell:ignore
+  - &murthy {schemaKey: Person, name: "Murthy, Mala", roleName: ["dcite:Author"], includeInCitation: true, affiliation: [*princeton]}
+  - &falkner {schemaKey: Person, name: "Falkner, Annegret L.", roleName: ["dcite:Author"], includeInCitation: true, affiliation: [*princeton]}
+  # bioRxiv: corresponding author. 000564: email. Requester: the contact person.
+  - &pereira
+    schemaKey: Person
+    name: "Pereira, Talmo D."
+    email: "talmo@talmolab.org"
+    roleName: ["dcite:Author", "dcite:ContactPerson"]
+    includeInCitation: true
+    affiliation: [*salk]
+
+# Requester: data curator, not in the citation.
+curators:
+  - &baker {schemaKey: Person, name: "Baker, Cody C.", roleName: ["dcite:DataCurator"], includeInCitation: false}
+
+# Preprint, acknowledgments. One entry per award.
+funders:
+  # The award the dandisets already carried.
+  - &u01 {schemaKey: Organization, name: "National Institutes of Health", awardNumber: "U01DA063581", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &rf1 {schemaKey: Organization, name: "National Institutes of Health", awardNumber: "RF1MH132653", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &r37 {schemaKey: Organization, name: "National Institute of Mental Health", awardNumber: "R37MH102441", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &dp2 {schemaKey: Organization, name: "National Institutes of Health", awardNumber: "DP2MH126375", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &r01 {schemaKey: Organization, name: "National Institutes of Health", awardNumber: "R01MH126035", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &life {schemaKey: Organization, name: "L.I.F.E. Foundation", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &salk_award {schemaKey: Organization, name: "Salk Institute for Biological Studies (Salk Innovation Award)", identifier: "https://ror.org/03xez1567", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &nyscf {schemaKey: Organization, name: "New York Stem Cell Foundation", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &simons {schemaKey: Organization, name: "Simons Collaboration for the Global Brain", roleName: ["dcite:Funder"], includeInCitation: false}
+  - &klingenstein {schemaKey: Organization, name: "Klingenstein Foundation", roleName: ["dcite:Funder"], includeInCitation: false}
+
+# Requester: the whole body, as the pose covers nose to tail tip. UBERON calls it "multicellular organism".
+anatomy:
+  - &body {schemaKey: Anatomy, name: "multicellular organism", identifier: "https://identifiers.org/UBERON:0000468"}
+  # MouseDyad-10M only: its females had Esr1+ neurons of the periaqueductal gray ablated (config.yaml).
+  - &brain {schemaKey: Anatomy, name: "brain", identifier: "https://identifiers.org/UBERON:0000955"}
+
+resources:
+  - &preprint
+    schemaKey: Resource
+    name: "LUC3D: Multi-animal 3D pose tracking in the browser"
+    identifier: "doi:10.64898/2026.11.17.767188"
+    url: "https://doi.org/10.64898/2026.11.17.767188"
+    relation: "dcite:IsDescribedBy"
+    resourceType: "dcite:Preprint"
+  - &code
+    schemaKey: Resource
+    name: "Conversion code"
+    url: "https://github.com/brain-bbqs/bbqs-ash/tree/main/labs/talmo"
+    relation: "dcite:IsCompiledBy"
+    resourceType: "dcite:Software"
+
+# Requester: CC-BY 4.0, the preprint's license. The dataset cards say MIT, which the archive does not offer.
+license: &license ["spdx:CC-BY-4.0"]
+
+dandisets:
+  # talmo/mouse-dyad-10m
+  "000643":
+    license: *license
+    about: [*body, *brain]
+    contributor:
+      - *leonardis
+      - *oline
+      - *tang
+      - *park
+      # Preprint: "B.M. collected and curated the MouseDyad-10M dataset under the supervision of M.M."
+      - <<: *mimica
+        roleName: ["dcite:Author", "dcite:DataCollector", "dcite:DataCurator"]
+      - *maree
+      - *afshar
+      - *timmermans
+      - *jiang
+      - *whitmire
+      - *zhu
+      - *wines
+      - *kay_tye
+      - <<: *murthy
+        roleName: ["dcite:Author", "dcite:Supervision"]
+      - *falkner
+      - *pereira
+      - *baker
+      - *u01
+      - *rf1
+      - *r37
+      - *dp2
+      - *r01
+      - *life
+      - *salk_award
+      - *nyscf
+      - *simons
+      - *klingenstein
+    relatedResource:
+      - *preprint
+      - schemaKey: Resource
+        name: "MouseDyad-10M dataset card"
+        url: "https://huggingface.co/datasets/talmolab/mouse-dyad-10M"
+        relation: "dcite:IsDerivedFrom"
+        resourceType: "dcite:Dataset"
+      - *code
+
+  # talmo/slap-2m
+  "000642":
+    license: *license
+    about: [*body]
+    contributor:
+      - *leonardis
+      # Preprint: "S.N.O. collected the SLAP-2M dataset under the supervision of A.L.F."
+      - <<: *oline
+        roleName: ["dcite:Author", "dcite:DataCollector"]
+      - *tang
+      - *park
+      - *mimica
+      - *maree
+      - *afshar
+      - *timmermans
+      - *jiang
+      - *whitmire
+      - *zhu
+      - *wines
+      - *kay_tye
+      - *murthy
+      - <<: *falkner
+        roleName: ["dcite:Author", "dcite:Supervision"]
+      - *pereira
+      - *baker
+      - *u01
+      - *rf1
+      - *r37
+      - *dp2
+      - *r01
+      - *life
+      - *salk_award
+      - *nyscf
+      - *simons
+      - *klingenstein
+    relatedResource:
+      - *preprint
+      - schemaKey: Resource
+        name: "SLAP-2M dataset card"
+        url: "https://huggingface.co/datasets/talmolab/slap-2m"
+        relation: "dcite:IsDerivedFrom"
+        resourceType: "dcite:Dataset"
+      - *code
