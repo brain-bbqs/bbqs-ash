@@ -87,6 +87,11 @@
           },
           "default": {},
           "description": "Project-wide values (e.g. {\"species\": \"Ovis aries\"}). Each entry is automatically appended to convert_command as its own --<key> <value> flag (underscores in the key become dashes), so a lab doesn't need to name it in its own command template. Keys may not reuse the reserved repo_root/incoming_dir/standardized_dir/results placeholder names."
+        },
+        "dandiset_metadata": {
+          "type": "string",
+          "pattern": "\\.ya?ml$",
+          "description": "Optional repository path of a YAML file mapping dandiset ids to DANDI metadata fields (see dandiset_metadata.py). At the start of each run, dispatch applies the fields given for standardized_dandiset_id whenever the draft differs from them. Keep the file out of convert_command, so editing it never reconverts a session."
         }
       }
     }
