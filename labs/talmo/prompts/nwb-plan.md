@@ -1,6 +1,6 @@
 # Talmo lab NWB plan (LUC3D pose derivatives of MouseDyad-10M and SLAP-2M)
 
-Status: draft, awaiting the requester's sign-off. Nothing is scaffolded until it is approved. The request is Request 23 of [the request record](initial.md).
+Status: approved by the requester on 2026-12-12 (Request 26 of [the request record](initial.md)), with the decisions of Requests 24 and 25. The request is Request 23. Its questions for the lab, Q15 and Q16, are tracked in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md).
 
 The goal is a file that viewers such as Neurosift can show (Request 25): every stream a standard type where one exists, every object described, and arrays a remote reader can fetch a window of. It follows the BIDS conversion of [`conversion-plan.md`](conversion-plan.md), whose videos, identities and tables it reuses unchanged.
 
@@ -17,7 +17,7 @@ Each has a default. Say which to change.
 7. **File name.** Default: `sub-<subject>_ses-<session>_behavior+image.nwb` in the derivative's session folder, as Chang names its NWB. `+image` marks the external videos it links. The derivative's `.bidsignore` gains `*.nwb`.
 8. **Timezone.** NWB requires a timezone on the session start, which the deposit does not give (Q9). Default: `America/New_York`, where both collections were recorded, marked `PROVISIONAL`.
 
-New questions for the lab, to add to [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md) once approved:
+New questions for the lab, now in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md):
 
 - **Q15. MouseDyad-10M calibration frame.** Its calibration translations are in units the deposit does not state (about -4.5, 0.6, -9.3). Its 3D is in metres in an arena frame, and the transform from the calibration frame is not in the deposit. Until the lab supplies both, the NWB says the cameras' extrinsics are in an unrelated frame.
 - **Q16. SLAP-2M track correspondence.** The proofread 2D of each camera and the 3D both number their tracks `0` to `n-1`. Default: track `t` is the same animal in every camera and in the 3D, since the 3D was triangulated from the proofread 2D. Ask the lab to confirm.
