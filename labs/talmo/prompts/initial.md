@@ -510,3 +510,20 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - The new-conversion skills run only on the most capable model at the highest effort. The session ran Opus 5.5 at `xhigh`, while Fable 5.2 was offered and `max` is the highest effort. The requester chose to continue as set.
 - `prompts/nwb-plan.md` drafts the conversion of the pose derivatives to NWB with `ndx-pose` 0.4.0, one file per session, on a branch stacked on the dispatch pull request. It awaits sign-off. Nothing is scaffolded yet.
 - A synthetic file with the planned layout was written with `pynwb` 4.2.0 and checked. `pynwb` validation found nothing, and NWB Inspector flagged only what the metadata plan fills in.
+
+---
+
+## Request 24 — Keep float64, recompute nothing
+
+> why the files so much smaller?
+
+> ehh we should keep float64 if that is the base resolution right
+
+> also we dont want to recompute anything thats kidn of the point
+
+### What happened
+
+- The NWB was smaller for three reasons. The 2D points are stored twice today, in `.slp` and `.h5`, and the NWB holds them once. The plan dropped SLAP-2M's reprojections and camera-frame 3D as recomputable. It also stored float32, as the `ndx-pose` schema names.
+- float64 is kept for pose, confidence and calibration. HDMF reads the schema's float32 as a minimum: a synthetic float64 file keeps float64 and passes `pynwb` validation.
+- Nothing is left out to be recomputed. SLAP-2M's camera-frame 3D and its reprojections into all eight cameras go into the NWB. By the same rule, SLEAP's instance scores, tracking scores and track occupancy go in as one `TimeSeries` per animal and camera.
+- The estimate is now about 45 GB for `000643` and 20 GB for `000642` before compression, against 69 GB and 73 GB of native pose files today.
