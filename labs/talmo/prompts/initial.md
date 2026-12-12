@@ -527,3 +527,16 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - float64 is kept for pose, confidence and calibration. HDMF reads the schema's float32 as a minimum: a synthetic float64 file keeps float64 and passes `pynwb` validation.
 - Nothing is left out to be recomputed. SLAP-2M's camera-frame 3D and its reprojections into all eight cameras go into the NWB. By the same rule, SLEAP's instance scores, tracking scores and track occupancy go in as one `TimeSeries` per animal and camera.
 - The estimate is now about 45 GB for `000643` and 20 GB for `000642` before compression, against 69 GB and 73 GB of native pose files today.
+
+---
+
+## Request 25 — Side cameras in, for the viewers
+
+> side cameras can still go in as other ndx-pose streams right? and can use descriptions to explain not used for 3D and those other details?
+
+> a big goal here is for data viewers such as neurosift to be able to show the data contents
+
+### What happened
+
+- The SLAP-2M side-camera tracks go into the NWB, each as its own `PoseEstimation` beside the animals' containers, read with `sleap-io` from the `.slp` that is their only file. Descriptions say they come from a separate bottom-up model, are not proofread, and are not used by the 3D.
+- The plan now names its goal, a file viewers such as Neurosift can show. It adds a check of one converted session in Neurosift before the rest are converted, since whether Neurosift has a view for `MultiCameraPoseEstimation`, new in `ndx-pose` 0.4.0, could not be checked from the build sandbox. Series are chunked along time and compressed, so a remote reader can fetch a window.
