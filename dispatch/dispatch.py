@@ -99,7 +99,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from commands import run
+import prune_assets
+from commands import probe, run
 from registry import DEFAULT_UPLOAD_VALIDATION, Project, load_registry
 from remote import (
     DANDI_API_KEY_ENV_VAR,
@@ -129,6 +130,10 @@ DANDI_INSTANCE = "ember-dandi"
 RECORD_RUN_SCRIPT = Path("dispatch") / "record_run.py"
 # Where a convert_command's {results} placeholder points, inside the run's record.
 RESULTS_FILENAME = "results.json"
+
+# dandiset_metadata.CHANGES_PENDING_EXIT. Dispatch cannot import that module, which needs PyYAML.
+METADATA_CHANGES_PENDING_EXIT = 3
+DANDISET_METADATA_SCRIPT = Path("dispatch") / "dandiset_metadata.py"
 
 # dandi upload makes live metadata lookups (such as ontobee.org for species)
 # that fail transiently, with a 500 or a read timeout, and recover later.
@@ -460,6 +465,160 @@ def dandi_upload(
         env=upload_env,
         dry_run=dry_run,
     )
+
+
+class MetadataSyncFailed(RuntimeError):
+    pass
+
+
+def sync_dandiset_metadata(
+    project: Project, /, *, repo_root: Path, tracking: TrackingDataset, dandi_image: str, dry_run: bool
+) -> None:
+    """Apply the project's ``dandiset_metadata`` file to its standardized dandiset, when the draft differs.
+
+    Both steps run in the dandi image, which has the PyYAML dispatch goes without. Only an apply is recorded,
+    so a run that finds the metadata unchanged leaves no commit."""
+    metadata_file = repo_root / project.dandiset_metadata
+    if not metadata_file.is_file():
+        raise MetadataSyncFailed(f"dandiset_metadata {project.dandiset_metadata} does not exist")
+    image = tracking.image(image=dandi_image, dry_run=dry_run)
+    tool = [str(repo_root / DANDISET_METADATA_SCRIPT), str(metadata_file), "--only", project.standardized_dandiset_id]
+    env = apptainer_env(binds={repo_root: ":ro"}, forward_env=(DANDI_API_KEY_ENV_VAR,))
+    status = probe(
+        ["apptainer", "exec", "--cleanenv", str(image.path), "python3", *tool, "--check"], env=env, dry_run=dry_run
+    )
+    if status == 0:
+        log.info("[%s] the metadata of %s is up to date", project.key, project.standardized_dandiset_id)
+        return
+    if status is not None and status != METADATA_CHANGES_PENDING_EXIT:
+        raise MetadataSyncFailed(
+            f"checking {project.dandiset_metadata} against {project.standardized_dandiset_id} exited {status}"
+        )
+    record_dir = tracking.new_record_dir(project_key=project.key, step="metadata")
+    try:
+        tracking.record(
+            cmd=["python3", *tool, "--apply"],
+            container=image.name,
+            record_dir=record_dir,
+            context={
+                "project": project.key,
+                "step": "metadata",
+                "standardized_dandiset_id": project.standardized_dandiset_id,
+                "dandiset_metadata": project.dandiset_metadata,
+                "image": image.url,
+            },
+            message=f"[{project.key}] Set the metadata of {project.standardized_dandiset_id}",
+            env=env,
+            dry_run=dry_run,
+        )
+    except subprocess.CalledProcessError as error:
+        where = record_location(record_dir, tracking=tracking)
+        raise MetadataSyncFailed(
+            f"applying {project.dandiset_metadata} to {project.standardized_dandiset_id} exited "
+            f"{error.returncode}. Record: {where}"
+        ) from error
+
+
+class PruneFailed(RuntimeError):
+    pass
+
+
+def parse_time(text: str, /) -> datetime:
+    """An ISO 8601 time from the manifest or the archive. Before Python 3.11, fromisoformat reads no Z."""
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return parsed
+
+
+def current_code_since(state: IngestState, /, *, current_hash: str) -> datetime | None:
+    """When the current code first converted a session, as far as the manifest records."""
+    times = [
+        parse_time(entry["converted_at"])
+        for entry in state.converted_sessions.values()
+        if entry.get("script_sha256") == current_hash and entry.get("converted_at")
+    ]
+    earliest = min(times, default=None)
+    return earliest
+
+
+def prune_retired(
+    project: Project,
+    /,
+    *,
+    state: IngestState,
+    sessions: list[RemoteSession],
+    globs: list[str],
+    current_hash: str | None,
+    tracking: TrackingDataset,
+    dry_run: bool,
+) -> None:
+    """Delete the standardized assets the ``retired`` globs match, once the current code has converted and
+    uploaded every session.
+
+    An asset uploaded since the current code first converted a session may be its output. A glob matching
+    one stops the deletion, and the project fails, since the globs need fixing."""
+    if current_hash is None:
+        return
+    remaining = [s.session_id for s in sessions if state.needs_conversion(s.session_id, conversion_hash=current_hash)]
+    if remaining or state.upload_pending:
+        log.info(
+            "[%s] retired files stay until the current code has converted and uploaded every session "
+            "(%d left to convert, upload pending: %s)",
+            project.key,
+            len(remaining),
+            state.upload_pending,
+        )
+        return
+    since = current_code_since(state, current_hash=current_hash)
+    if since is None:
+        log.warning(
+            "[%s] the manifest records no conversion by the current code, so retired files cannot be told "
+            "from its output. Leaving them.",
+            project.key,
+        )
+        return
+    records = prune_assets.list_asset_records(project.standardized_dandiset_id)
+    matched, _ = prune_assets.plan_prune(records=records, globs=globs)
+    if not matched:
+        return
+    recent = [record["path"] for record in matched if parse_time(record["modified"]) >= since]
+    if recent:
+        raise PruneFailed(
+            f"{len(recent)} asset(s) matching 'retired' were uploaded since the current code first converted "
+            f"a session, so the globs match current output. Nothing was deleted. First: {', '.join(recent[:3])}"
+        )
+    log.info("[%s] deleting %d retired asset(s) from %s", project.key, len(matched), project.standardized_dandiset_id)
+    if dry_run:
+        for record in matched:
+            log.info("[%s] [dry-run] would delete %s", project.key, record["path"])
+        return
+    failed = prune_assets.delete_assets(dandiset_id=project.standardized_dandiset_id, records=matched)
+    rows = ["path\tsize\tblob\tdeleted"] + [
+        f"{record['path']}\t{record['size']}\t{record.get('blob') or record.get('zarr')}\t"
+        f"{'no: ' + failed[record['path']] if record['path'] in failed else 'yes'}"
+        for record in matched
+    ]
+    context = {
+        "project": project.key,
+        "step": "prune",
+        "standardized_dandiset_id": project.standardized_dandiset_id,
+        "retired": globs,
+        "current_code_since": since.isoformat(),
+        "conversion_hash": current_hash,
+    }
+    tracking.save_record(
+        record_dir=tracking.new_record_dir(project_key=project.key, step="prune"),
+        files={
+            "context.json": json.dumps(context, indent=2, sort_keys=True) + "\n",
+            "assets.tsv": "\n".join(rows) + "\n",
+        },
+        message=(
+            f"[{project.key}] Delete {len(matched) - len(failed)} retired asset(s) "
+            f"from {project.standardized_dandiset_id}"
+        ),
+        dry_run=False,
+    )
+    if failed:
+        raise PruneFailed(f"{len(failed)} of {len(matched)} retired asset(s) could not be deleted, retried next run")
 
 
 def record_location(record_dir: Path, /, *, tracking: TrackingDataset) -> str:
@@ -808,6 +967,17 @@ def process_project(
         log.warning("[%s] conversion script not found at %s, cannot hash it", project.key, script_path)
     manifest_name = manifest_filename(project.key, shared=shared_standardized)
     state = load_state(project, tracking=tracking, standardized_dir=standardized_dir, manifest_name=manifest_name)
+    # A metadata failure does not hold up the conversions. It fails the project once they are done.
+    metadata_error = None
+    if project.dandiset_metadata and not skip_upload:
+        try:
+            sync_dandiset_metadata(
+                project, repo_root=repo_root, tracking=tracking, dandi_image=dandi_image, dry_run=dry_run
+            )
+        except MetadataSyncFailed as error:
+            metadata_error = error
+            log.error("[%s] %s", project.key, error)
+            annotate(level="error", title=project.key, message=str(error))
     kwargs = dict(
         repo_root=repo_root,
         incoming_dir=incoming_dir,
@@ -826,6 +996,8 @@ def process_project(
     else:
         disk = DiskBudget(root=incoming_root, reserve_bytes=reserve_bytes)
         process_lazily(project, state=state, session_spec=session_spec, max_sessions=max_sessions, disk=disk, **kwargs)
+    if metadata_error is not None:
+        raise metadata_error
 
 
 def process_local(
@@ -1125,7 +1297,25 @@ def process_lazily(
         log.info("[%s] trying the pending upload once more before finishing the project", project.key)
         upload()
 
+    prune_error = None
+    if session_spec.retired and not skip_upload:
+        try:
+            prune_retired(
+                project,
+                state=state,
+                sessions=sessions,
+                globs=session_spec.retired,
+                current_hash=current_hash,
+                tracking=tracking,
+                dry_run=dry_run,
+            )
+        except PruneFailed as error:
+            prune_error = error
+            log.error("[%s] %s", project.key, error)
+            annotate(level="error", title=project.key, message=str(error))
     report_outcome(project, pending=pending, failed=failed, upload_failed=upload_failed and state.upload_pending)
+    if prune_error is not None:
+        raise prune_error
 
 
 def convert_session(

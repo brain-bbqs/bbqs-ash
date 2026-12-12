@@ -471,3 +471,25 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - The validator cannot run in the build sandbox, so CI is the first to check the root sidecars.
 - The archive still held every earlier layout: a top-level `rawbids/`, the derivative's `beh/` folders, the documents under `sourcedata/` and SLAP-2M's `sub-multi`. The new `dispatch/prune_assets.py` deleted them, 1,948 assets from `000643` and 5,638 from `000642`. Every video and pose file among them had an identical copy in the current layout. Only superseded metadata files were unique. The per-file sidecars this request retires are to be deleted the same way once dispatch has reconverted every session.
 - NWB was assessed, not started. It is possible with `ndx-pose`: each session's per-camera 2D SLEAP files and its 3D pose as `PoseEstimation` containers sharing one `Skeleton`, the cameras as devices, and the videos linked as external files. The anipose calibrations have no NWB type, so they would stay as TOML beside the NWB files or need a lab extension. That is a new conversion with its own plan, not part of this change.
+
+---
+
+## Request 22 — Dispatch keeps the metadata and prunes the leftovers
+
+> so the dispatch process sets the metadata every time it runs? all that looks good
+>
+> are you doing NWB in a followup or was it in this PR?
+>
+> dispatch process will prune existing assets as a part of runtime?
+
+> Wire both into dispatch
+
+> ok start on followup PR while I review this one then
+
+### What happened
+
+- Neither tool ran in dispatch yet, and NWB was in no pull request. Both tools moved into dispatch, in a pull request that follows the one for Request 21, so that one stays as reviewed.
+- `projects.json` gains `dandiset_metadata`, the repository path of a lab's metadata file. Both Talmo projects name theirs. At the start of each run dispatch checks the draft against it in the dandi image, which has the PyYAML dispatch goes without. Only a draft that differs is changed, as a recorded `metadata` step, so a run with nothing to change leaves no commit.
+- `sessions.json` gains `retired`, the globs of files earlier code wrote. Both Talmo projects list the per-file sidecars of Request 21. Once the current code has converted and uploaded every session, a lazy run deletes the matching assets and records them in a `prune` step.
+- A matched asset uploaded after the current code's first conversion may be its output, so it stops the deletion and fails the project. In CI, a glob matching any file of the lab's expected output fails the dispatch tests.
+- NWB stays a separate piece of work, starting from a conversion plan.

@@ -54,7 +54,7 @@ dependencies:
   declared_license: MIT
 - repo_url: _local/lab-register
   name: lab-register
-  version: 0.4.0
+  version: 0.5.0
   package_type: hybrid
   deployed_files:
   - .agents/skills/lab-register
@@ -64,13 +64,13 @@ dependencies:
   - .claude/skills/lab-register/SKILL.md
   - .claude/skills/lab-register/apm.yml
   deployed_file_hashes:
-    .agents/skills/lab-register/SKILL.md: sha256:e56373d9a2c9bf2225a07676650b8581ae4ce391dfe702f8d641f8d2dbb25088
-    .agents/skills/lab-register/apm.yml: sha256:a355947461dce09c779e2166d50793c670ce2269b7eaf6332e0abc63196647c5
-    .claude/skills/lab-register/SKILL.md: sha256:e56373d9a2c9bf2225a07676650b8581ae4ce391dfe702f8d641f8d2dbb25088
-    .claude/skills/lab-register/apm.yml: sha256:a355947461dce09c779e2166d50793c670ce2269b7eaf6332e0abc63196647c5
+    .agents/skills/lab-register/SKILL.md: sha256:b1824bb00661d4392cba932e76a27bd229940509e428785072cb567aacd2cbe8
+    .agents/skills/lab-register/apm.yml: sha256:fdf0b2edf06b941e7a2b54cd3691395c029109f8be655966d6d1930a19053dda
+    .claude/skills/lab-register/SKILL.md: sha256:b1824bb00661d4392cba932e76a27bd229940509e428785072cb567aacd2cbe8
+    .claude/skills/lab-register/apm.yml: sha256:fdf0b2edf06b941e7a2b54cd3691395c029109f8be655966d6d1930a19053dda
   source: local
   local_path: ./skills/lab-register
-  content_hash: sha256:12b01b7909133d8f429001b2afcfa3020778c7378ebbaefc63eb5a5630ba1713
+  content_hash: sha256:29e3a89a37d2f774913b2def415d98c42c1ef4cc0fb9f99d4314697ed26bb287
   declared_license: MIT
 - repo_url: _local/lab-scaffold
   name: lab-scaffold
@@ -364,7 +364,7 @@ deployments:
   owners:
   - ./skills/lab-register
   active_owner: ./skills/lab-register
-  content_hash: sha256:e56373d9a2c9bf2225a07676650b8581ae4ce391dfe702f8d641f8d2dbb25088
+  content_hash: sha256:b1824bb00661d4392cba932e76a27bd229940509e428785072cb567aacd2cbe8
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/lab-register/apm.yml
@@ -373,7 +373,7 @@ deployments:
   owners:
   - ./skills/lab-register
   active_owner: ./skills/lab-register
-  content_hash: sha256:a355947461dce09c779e2166d50793c670ce2269b7eaf6332e0abc63196647c5
+  content_hash: sha256:fdf0b2edf06b941e7a2b54cd3691395c029109f8be655966d6d1930a19053dda
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/lab-scaffold
@@ -823,7 +823,7 @@ deployments:
   owners:
   - ./skills/lab-register
   active_owner: ./skills/lab-register
-  content_hash: sha256:e56373d9a2c9bf2225a07676650b8581ae4ce391dfe702f8d641f8d2dbb25088
+  content_hash: sha256:b1824bb00661d4392cba932e76a27bd229940509e428785072cb567aacd2cbe8
 - kind: project-relative
   target: claude
   value: .claude/skills/lab-register/apm.yml
@@ -832,7 +832,7 @@ deployments:
   owners:
   - ./skills/lab-register
   active_owner: ./skills/lab-register
-  content_hash: sha256:a355947461dce09c779e2166d50793c670ce2269b7eaf6332e0abc63196647c5
+  content_hash: sha256:fdf0b2edf06b941e7a2b54cd3691395c029109f8be655966d6d1930a19053dda
 - kind: project-relative
   target: claude
   value: .claude/skills/lab-scaffold

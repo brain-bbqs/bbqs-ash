@@ -65,6 +65,7 @@ class Project:
     container_image: str | None = None
     upload_validation: str = DEFAULT_UPLOAD_VALIDATION
     metadata: dict[str, str] = field(default_factory=dict)
+    dandiset_metadata: str | None = None
 
     @property
     def key(self) -> str:
@@ -105,6 +106,11 @@ def _validate_raw(raw: dict, *, index: int) -> None:
     shadowed = set(metadata) & set(RESERVED_TEMPLATE_NAMES)
     if shadowed:
         raise RegistryError(f"{label}: metadata key(s) {sorted(shadowed)} shadow reserved convert_command placeholders")
+    dandiset_metadata = raw.get("dandiset_metadata")
+    if dandiset_metadata is not None and (
+        not isinstance(dandiset_metadata, str) or not dandiset_metadata.endswith((".yaml", ".yml"))
+    ):
+        raise RegistryError(f"{label}: dandiset_metadata must be the repository path of a YAML file")
 
 
 def load_registry(path: Path) -> list[Project]:
@@ -130,6 +136,7 @@ def load_registry(path: Path) -> list[Project]:
             container_image=raw.get("container_image"),
             upload_validation=raw.get("upload_validation", DEFAULT_UPLOAD_VALIDATION),
             metadata=dict(raw.get("metadata", {})),
+            dandiset_metadata=raw.get("dandiset_metadata"),
         )
         if project.key in seen_keys:
             raise RegistryError(f"projects.json: project key {project.key!r} is registered more than once")

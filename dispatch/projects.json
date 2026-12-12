@@ -229,6 +229,7 @@
       "script_path": "labs/talmo/code/convert_luc3d_to_bids.py",
       "overwrite_flag": "--overwrite",
       "container_image": "ghcr.io/brain-bbqs/talmo-u01da063581-ingest:latest",
+      "dandiset_metadata": "labs/talmo/code/dandiset_metadata.yaml",
       "convert_command": [
         "python3",
         "{repo_root}/labs/talmo/code/convert_luc3d_to_bids.py",
@@ -255,6 +256,7 @@
       "script_path": "labs/talmo/code/convert_luc3d_to_bids.py",
       "overwrite_flag": "--overwrite",
       "container_image": "ghcr.io/brain-bbqs/talmo-u01da063581-ingest:latest",
+      "dandiset_metadata": "labs/talmo/code/dandiset_metadata.yaml",
       "convert_command": [
         "python3",
         "{repo_root}/labs/talmo/code/convert_luc3d_to_bids.py",
