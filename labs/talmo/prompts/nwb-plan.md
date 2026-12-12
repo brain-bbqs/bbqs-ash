@@ -103,9 +103,11 @@ NWBFile  identifier=<uuid5>  session_id="20250827141755"
   general/subject  Subject
     subject_id "181313x181321"  species "Mus musculus"  sex "U"  age "P122D/P141D"
     strain "CD-1"  description "Male 181321 (wild type) and female 181313 (Esr1-Cre, PAG ablation) ..."
+  general/device_models
+    Blackfly S   DeviceModel  manufacturer "FLIR"
   general/devices
     camera_21241563 ... camera_22085397   CalibratedCamera
-      manufacturer "FLIR", model "Blackfly S", intrinsic_matrix (3, 3), rotation_matrix (3, 3),
+      model -> Blackfly S, intrinsic_matrix (3, 3), rotation_matrix (3, 3),
       translation_vector (3,), distortion_coefficients (5,)
   acquisition
     video_21241563 ... video_22085397   ImageSeries, format "external"
@@ -152,6 +154,7 @@ New keys under each dataset of `code/config.yaml`. Editing that file reconverts 
 
 - A synthetic file with this layout writes and reads back with `pynwb` 4.2.0 and `ndx-pose` 0.4.0, including a reprojection `PoseEstimation` beside each camera's, a 3D-only `MultiCameraPoseEstimation` and the `TrackScores` series. `pynwb` validation finds nothing. NWB Inspector, under its DANDI configuration, flags only placeholder series descriptions, missing keywords and experiment description, all filled by the metadata plan, and the synthetic video path, which does not exist.
 - `pynwb` 4.2 refuses an external `ImageSeries` timed by `rate` without `num_samples`. Take it from the video's `VideoFrameCount`.
+- `pynwb` 4.2 deprecates `manufacturer` on a `Device`. The cameras link one `DeviceModel` instead, which a `CalibratedCamera` accepts without warning.
 - Every value keeps the sources' float64 (Request 24). The schema names float32, which HDMF reads as a minimum: a synthetic file with float64 pose, confidence and calibration keeps float64 on read-back and passes `pynwb` validation. Missing points stay NaN.
 - SLEAP point scores are meant to lie in 0 to 1 but can exceed 1. Check the real range and say so in `confidence_definition` rather than rescale.
 - The rotation is a Rodrigues vector in the TOML and a matrix in `CalibratedCamera`. Convert with NumPy, without OpenCV.
