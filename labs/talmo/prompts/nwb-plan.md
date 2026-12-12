@@ -6,12 +6,12 @@ Status: draft, awaiting the requester's sign-off. Nothing is scaffolded until it
 
 Each has a default. Say which to change.
 
-1. **NWB replaces the native pose files, or sits beside them.** You asked to consolidate the many derivative files. Default: one NWB per session replaces the copied 2D and 3D pose files in `derivatives/pipeline-luc3d/`. The calibration TOMLs, the board and detection files, the models and the skeleton stay as they are. Every native file stays in the incoming dandiset `000641`, so nothing leaves EMBER. NWB does lose what `ndx-pose` has no field for (question 6). The replaced paths become the projects' `retired` globs (brain-bbqs/bbqs-ash#86), so dispatch deletes them once the NWB is up. The pose files now take 69 GB in `000643` and 73 GB in `000642`. At the float32 `ndx-pose` stores, the NWB would take about 21 GB and 5 GB before compression. The alternative keeps both, at the cost of the duplicate.
+1. **NWB replaces the native pose files, or sits beside them.** You asked to consolidate the many derivative files. Default: one NWB per session replaces the copied 2D and 3D pose files in `derivatives/pipeline-luc3d/`. The calibration TOMLs, the board and detection files, the models and the skeleton stay as they are. Every native file also stays in the incoming dandiset `000641`. Every value the replaced files hold goes into the NWB at its source precision, float64, and nothing is left out to be recomputed (Request 24). The replaced paths become the projects' `retired` globs (brain-bbqs/bbqs-ash#86), so dispatch deletes them once the NWB is up. The pose files now take 69 GB in `000643` and 73 GB in `000642`, much of it the same points twice, once in `.slp` and once in `.h5`. The NWB holds each once and would take about 45 GB and 20 GB before compression. SLEAP's own `.h5` files are gzip-compressed to under half their size, and the NWB can be too. The alternative keeps both, at the cost of the duplicate.
 2. **One NWB per session.** Default: one file per session, whose NWB subject is the BIDS subject, a pair or a cohort. It holds every camera, the calibration and every animal once. The alternative for MouseDyad-10M is one file per animal per session. That gives each file a real sex and age, but splits the 2D by a track order the files do not confirm (Q10) and duplicates the cameras. SLAP-2M has no animal IDs, so it can only be per session.
 3. **The group as NWB subject.** Default: a standard `Subject` with the BIDS label, sex `U` for a pair and `O` for a cohort (as Request 18 chose), the animals' age range, and the roster in its description. This follows Chang. It does not use the `ndx-multisubjects` file type, which replaces `Subject` and makes DANDI report `check_subject_exists` as CRITICAL on every file (Sanes).
 4. **SLAP-2M side cameras.** The `side` and `sideL` 2D come from a separate bottom-up model, are not proofread, break into 20 or more short tracks, and are not used by the 3D. Default: left as native `.slp` files, not in the NWB.
-5. **SLAP-2M products that can be recomputed.** Default: the arena-aligned 3D goes in. The camera-frame 3D (the arena 3D through `alignment.toml`) and the reprojections (the 3D through the calibration) are left out and retired. The 24 arena landmarks go in as a table.
-6. **SLEAP scores beyond the per-point score.** Each point's score becomes the series `confidence`. `ndx-pose` has no field for SLEAP's instance scores, tracking scores or track occupancy. Default: left out of the NWB. Occupancy is implied by NaN points, and all three stay in `000641`.
+5. **SLAP-2M products that could be recomputed.** Decided in Request 24: nothing is recomputed, so all go in. The arena-aligned 3D, the camera-frame 3D, the reprojections into all eight cameras, and the 24 arena landmarks as a table.
+6. **SLEAP scores beyond the per-point score.** Each point's score becomes the series `confidence`. `ndx-pose` has no field for SLEAP's instance scores, tracking scores or track occupancy. Default, by the rule of Request 24: one `TimeSeries` per animal and camera holds all three, beside the pose.
 7. **File name.** Default: `sub-<subject>_ses-<session>_behavior+image.nwb` in the derivative's session folder, as Chang names its NWB. `+image` marks the external videos it links. The derivative's `.bidsignore` gains `*.nwb`.
 8. **Timezone.** NWB requires a timezone on the session start, which the deposit does not give (Q9). Default: `America/New_York`, where both collections were recorded, marked `PROVISIONAL`.
 
@@ -40,6 +40,9 @@ The NWB is written by the existing converter, in the same pass that writes the B
 | Animal container | `MultiCameraPoseEstimation_<animal>`. MouseDyad-10M: the animal ID from the 3D track name (`181321` from `181321_0`). SLAP-2M: `track<t>` |
 | Camera | `camera_<label>` device and `video_<label>` series, the label being the BIDS `recording` entity (`21241563`, `back`) |
 | Per-camera 2D | `PoseEstimation_<label>` inside its animal's container. MouseDyad-10M 2D track `t` is the animal of sex `track_sexes[t]` (Q10). SLAP-2M 2D track `t` is 3D track `t` (Q16) |
+| Reprojection (SLAP-2M) | `PoseEstimation_<label>_reprojection` inside its animal's container |
+| Camera-frame 3D (SLAP-2M) | `MultiCameraPoseEstimation_track<t>_calibrationframe`, holding only 3D series |
+| SLEAP scores | `TrackScores_<animal>_<label>`, a `TimeSeries` in `processing/behavior` |
 | Body part | A `PoseEstimationSeries` named as the skeleton node (`Nose`, `Ear_R`, ...) |
 
 ## Mapping, MouseDyad-10M
@@ -50,7 +53,7 @@ Per session. Source names are the lab's.
 | --- | --- | --- |
 | `<serial>/<serial>-<ts>.analysis.h5`, `tracks` (2, 2, 15, frames) and `point_scores` (2, 15, frames) | `..._recording-<serial>_desc-predictions_pose.h5` | Per track, `PoseEstimation_<serial>` in that animal's container: per node, `data` = x and y in pixels, `confidence` = the point score. Retired |
 | `<serial>/<serial>-<ts>.slp` | `..._recording-<serial>_desc-predictions_pose.slp` | Not read. It holds the same predictions as the `.analysis.h5`. Retired |
-| `instance_scores`, `tracking_scores`, `track_occupancy` | in the `.h5` above | Left out (question 6) |
+| `instance_scores`, `tracking_scores`, `track_occupancy` | in the `.h5` above | Per track, `TrackScores_<animal>_<serial>`, a `TimeSeries` of three columns at the session's rate (question 6) |
 | `<ts>_points3d_translated_rotated_metric.h5`, `tracks` (frames, 2, 15, 3) in metres | `..._desc-arena_pose.h5` | Per track, the 3D series of `MultiCameraPoseEstimation_<animal>`, `unit` "meters". `recording_frame_rate` is the rate of every series. Retired |
 | its `experimental_code` | `sessions.tsv` | `general/notes` and the session description |
 | `calibration/*_calibration.toml`, one `[cam_N]` per camera | `..._calibration.toml` | `CalibratedCamera` `camera_<serial>`: `matrix` → intrinsic matrix, `distortions` → distortion coefficients, `rotation` (Rodrigues) → rotation matrix, `translation` → translation vector (Q15). The TOML stays too |
@@ -67,10 +70,12 @@ Per session.
 | --- | --- | --- |
 | `<cam>/*.predictions.proofread.slp.analysis.h5` (back, backL, mid, midL, top, topL), `tracks` (n, 2, 15, frames) | `..._recording-<cam>_desc-proofread_pose.h5` | Per track `t`, `PoseEstimation_<cam>` in `MultiCameraPoseEstimation_track<t>`. Retired |
 | `<cam>/*.predictions.proofread.slp` | `desc-proofread_pose.slp` | Not read. Same points. Retired |
+| the proofread `.h5`'s `instance_scores`, `tracking_scores`, `track_occupancy` | in that `.h5` | Per track, `TrackScores_track<t>_<cam>` (question 6) |
 | `side`, `sideL` `*.mp4.predictions.slp` | `desc-predictions_pose.slp` | Stay as they are (question 4) |
-| `<cam>/*.reprojections.slp` and `.slp.h5`, `reprojections.h5` | `desc-reprojections_pose.*` | Left out and retired (question 5) |
+| `reprojections.h5`, one array (frames, n, 15, 2) per camera, all eight | `desc-reprojections_pose.h5` | Per track and camera, `PoseEstimation_<cam>_reprojection` in that animal's container, in pixels. Retired |
+| `<cam>/*.reprojections.slp` and `.slp.h5` | `..._recording-<cam>_desc-reprojections_pose.*` | Not read, if they prove to hold the same points as `reprojections.h5` (checked at scaffolding). Their scores, if any, as for the proofread 2D. Retired |
 | `aligned_points3d.h5`, `tracks` (frames, n, 15, 3) in mm | `desc-arena_pose.h5` | Per track, the 3D series of `MultiCameraPoseEstimation_track<t>`, `unit` "millimeters". Retired |
-| `points3d.h5` (camera frame) | `desc-camera_pose.h5` | Left out and retired (question 5) |
+| `points3d.h5` (camera frame) | `desc-camera_pose.h5` | Per track, the 3D series of `MultiCameraPoseEstimation_track<t>_calibrationframe`, in mm, in the frame the `CalibratedCamera` extrinsics use. Retired |
 | `aligned_cage_points3d.h5`, `tracks` (1, 1, 24, 3) | `desc-arenalandmarks_pose.h5` | `ArenaLandmarks`, a table of 24 rows with `x`, `y`, `z` in mm. The lab names no landmark, so rows are numbered. Retired |
 | `calibration.toml`, 8 cameras, translations in mm | `..._calibration.toml` | `CalibratedCamera` per camera, in the camera frame of `points3d.h5`. The TOML stays too |
 | `alignment.toml` | `desc-arena_calibration.toml` | Stays as it is. The 3D series' `reference_frame` names it |
@@ -111,20 +116,22 @@ NWBFile  identifier=<uuid5>  session_id="20250827141755"
     Skeletons/mouse   Skeleton  nodes (15)  edges (14, 2)
     MultiCameraPoseEstimation_181321   the male, 3D track 181321_0, 2D track 0
       skeleton -> mouse  source_software "LUC3D"  description
-      Nose ... Neck   PoseEstimationSeries  data (180199, 3) float32 "meters"
+      Nose ... Neck   PoseEstimationSeries  data (180199, 3) float64 "meters"
                       reference_frame "arena frame, z up, floor at z = 0 ... (Q15)"  rate 150.105  starting_time 0
       PoseEstimation_21241563 ... PoseEstimation_22085397
         device -> camera_<serial>  source_video -> video_<serial>  skeleton -> mouse
         source_software "SLEAP" 1.3.3  scorer "250505_195550 centroid and centered-instance models"
-        Nose ... Neck   PoseEstimationSeries  data (180200, 2) float32 "pixels"
-                        confidence (180200,) float32  confidence_definition "SLEAP point score"
+        Nose ... Neck   PoseEstimationSeries  data (180200, 2) float64 "pixels"
+                        confidence (180200,) float64  confidence_definition "SLEAP point score"
                         reference_frame "(0, 0) is the top-left corner of the video frame"  rate 150.105
     MultiCameraPoseEstimation_181313   the female, as above
+    TrackScores_181321_21241563 ... TrackScores_181313_22085397   TimeSeries
+      data (180200, 3) float64, columns instance score, tracking score, occupancy  rate 150.105
 ```
 
-A SLAP-2M file has the same shape, with eight cameras, `MultiCameraPoseEstimation_track0` to `track<n-1>`, six `PoseEstimation_<cam>` per animal (not side or sideL), millimetres, and `ArenaLandmarks` in `processing/behavior`. Its subject is `cohortW1A1B1`, sex `O`, age `P6W/P16W` from the session's `age_range`, which spans its white, agouti and black mice.
+A SLAP-2M file has the same shape, with eight cameras, `MultiCameraPoseEstimation_track0` to `track<n-1>`, and millimetres. Each animal's container holds six `PoseEstimation_<cam>` (not side or sideL) and eight `PoseEstimation_<cam>_reprojection`. Beside it sit `MultiCameraPoseEstimation_track<t>_calibrationframe` and the `TrackScores`. `ArenaLandmarks` is a table in `processing/behavior`. Its subject is `cohortW1A1B1`, sex `O`, age `P6W/P16W` from the session's `age_range`, which spans its white, agouti and black mice.
 
-At float32, a MouseDyad-10M session's pose is about 390 MB before compression and a SLAP-2M session's about 70 MB.
+At float64, a MouseDyad-10M session's pose is about 800 MB before compression, and a SLAP-2M session with three mice about 260 MB.
 
 ## Metadata plan
 
@@ -143,9 +150,9 @@ New keys under each dataset of `code/config.yaml`. Editing that file reconverts 
 
 ## Implementation checks carried into scaffolding
 
-- A synthetic file with this layout writes and reads back with `pynwb` 4.2.0 and `ndx-pose` 0.4.0. `pynwb` validation finds nothing. NWB Inspector, under its DANDI configuration, flags only placeholder series descriptions, missing keywords and experiment description, all filled by the metadata plan, and the synthetic video path, which does not exist.
+- A synthetic file with this layout writes and reads back with `pynwb` 4.2.0 and `ndx-pose` 0.4.0, including a reprojection `PoseEstimation` beside each camera's, a 3D-only `MultiCameraPoseEstimation` and the `TrackScores` series. `pynwb` validation finds nothing. NWB Inspector, under its DANDI configuration, flags only placeholder series descriptions, missing keywords and experiment description, all filled by the metadata plan, and the synthetic video path, which does not exist.
 - `pynwb` 4.2 refuses an external `ImageSeries` timed by `rate` without `num_samples`. Take it from the video's `VideoFrameCount`.
-- `ndx-pose` stores `data` and `confidence` as float32. The sources are float64. Missing points stay NaN.
+- Every value keeps the sources' float64 (Request 24). The schema names float32, which HDMF reads as a minimum: a synthetic file with float64 pose, confidence and calibration keeps float64 on read-back and passes `pynwb` validation. Missing points stay NaN.
 - SLEAP point scores are meant to lie in 0 to 1 but can exceed 1. Check the real range and say so in `confidence_definition` rather than rescale.
 - The rotation is a Rodrigues vector in the TOML and a matrix in `CalibratedCamera`. Convert with NumPy, without OpenCV.
 - The 3D is up to 11 frames shorter than the 2D. Every series starts at 0 at the session's rate, aligned by frame index, as in the BIDS sidecars.
