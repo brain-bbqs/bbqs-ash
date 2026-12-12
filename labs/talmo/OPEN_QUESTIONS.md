@@ -16,6 +16,8 @@ When a question is answered, quote the answer into `prompts/initial.md` as a new
 | [Q10](#q10-2d-track-identity) | Which 2D track is which mouse in MouseDyad-10M? | Waiting on the lab | Per-animal use of the 2D files |
 | [Q11](#q11-triangulation-tool) | Which tool made the 3D? | Waiting on the lab | `GeneratedBy` of the derivative dataset |
 | [Q14](#q14-per-animal-metadata) | SLAP-2M sex per session, and CD-1 versus BALB/c among white mice | Placeholders in the output, waiting on the lab | A complete per-animal record |
+| [Q15](#q15-mousedyad-10m-calibration-frame) | MouseDyad-10M calibration units, and the transform to the 3D's arena frame | Waiting on the lab | Relating the NWB cameras to the 3D |
+| [Q16](#q16-slap-2m-track-correspondence) | Is SLAP-2M track `t` the same animal in every camera and in the 3D? | Assumed in the NWB plan, unconfirmed | Per-animal grouping of the SLAP-2M NWB |
 | [Q12](#q12-dandi-upload-not-yet-tried) | DANDI upload behavior | Deferred to the first real run | Upload |
 
 ## Waiting on the lab or the preprint
@@ -49,12 +51,28 @@ The lab answered most of this on 2026-12-09 (Request 17).
 - **MouseDyad-10M, resolved:** dates of birth for all nine animals, so ages are exact per session. All were bred in the lab's colony. The four males are wild-type CD-1. The five females are Esr1-Cre heterozygotes on a CD-1 background that received AAV-flex-taCasp3-TEVp in the PAG to ablate Esr1+ PAG neurons before the recordings.
 - **SLAP-2M, resolved:** black mice are C57BL/6J. Agouti mice are most likely the lab's Esr1-flox line, bred in-house, with no Cre cross. The other strains are wild type. Identity stays at cohort level, since the lab cannot recover which animals were in which session.
 - **SLAP-2M, placeholders still in the output:**
-  - `sex` is `U` for every placeholder mouse in `mice.tsv`, and `O` for each cohort. One mouse was female and the rest male. The lab can tell her by eye in the videos but has not listed her sessions.
+  - `sex` is `U` for every placeholder mouse in `mice.tsv`. One mouse was female and the rest male. The lab can tell her by eye in the videos but has not listed her sessions. `participants.tsv` has no `sex` column, since a cohort has no single sex.
   - White mice are "CD-1 or BALB/c". Both are albino and the session table does not tell them apart.
   - Ages are ranges in weeks per coat color, from dates of birth the lab called estimates.
   - The agouti strain and genotype carry the lab's "most likely".
 - **Ask the lab:** which sessions the female is in, and whether the white mice of a session can be told apart as CD-1 or BALB/c.
-- **Where it lands:** `coat_groups`, `subject_sex` and `mouse_sex` in `code/config.yaml`, and `code/mousedyad10m_subjects.tsv`. Dispatch hashes both, so an edit reprocesses the dataset.
+- **Where it lands:** `coat_groups` and `mouse_sex` in `code/config.yaml`, and `code/mousedyad10m_subjects.tsv`. Dispatch hashes both, so an edit reprocesses the dataset.
+
+### Q15. MouseDyad-10M calibration frame
+
+Added with the NWB plan ([`prompts/nwb-plan.md`](prompts/nwb-plan.md)). Each session's calibration gives camera translations of about -4.5, 0.6 and -9.3, in units the deposit does not state. The 3D is in metres, translated and rotated into an arena frame, and the transform from the calibration frame is not in the deposit.
+
+- **Ask the lab:** the unit of the calibration, and the rotation and translation that took the 3D into the arena frame.
+- **Current handling:** the NWB stores each camera's calibration as given, and says its extrinsics are in a frame the 3D is not.
+- **Where it lands:** the NWB's camera descriptions and the 3D series' `reference_frame`, or the transform itself if the lab supplies it.
+
+### Q16. SLAP-2M track correspondence
+
+Added with the NWB plan. The proofread 2D of each camera and the 3D number their tracks `0` to `n-1`. Nothing in the files says that track `t` is one animal throughout.
+
+- **Ask the lab:** is proofread 2D track `t` in every camera the same mouse as 3D track `t`?
+- **Current handling:** the NWB plan assumes so, since the 3D was triangulated from the proofread 2D, and groups each animal's 3D and 2D by track number.
+- **Where it lands:** the NWB's per-animal containers.
 
 ## Implemented, unconfirmed
 

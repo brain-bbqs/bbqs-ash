@@ -540,3 +540,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - The SLAP-2M side-camera tracks go into the NWB, each as its own `PoseEstimation` beside the animals' containers, read with `sleap-io` from the `.slp` that is their only file. Descriptions say they come from a separate bottom-up model, are not proofread, and are not used by the 3D.
 - The plan now names its goal, a file viewers such as Neurosift can show. It adds a check of one converted session in Neurosift before the rest are converted, since whether Neurosift has a view for `MultiCameraPoseEstimation`, new in `ndx-pose` 0.4.0, could not be checked from the build sandbox. Series are chunked along time and compressed, so a remote reader can fetch a window.
+
+---
+
+## Request 26 — Plan approved
+
+> Approve the plan
+
+### What happened
+
+- `prompts/nwb-plan.md` is approved, with the decisions of Requests 24 and 25. Its questions for the lab are now Q15 (MouseDyad-10M calibration frame) and Q16 (SLAP-2M track correspondence) in `OPEN_QUESTIONS.md`.
+- Q14 there still named the removed `subject_sex` key and a cohort sex in `participants.tsv`. Both were corrected.
