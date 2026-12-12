@@ -493,3 +493,61 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - `sessions.json` gains `retired`, the globs of files earlier code wrote. Both Talmo projects list the per-file sidecars of Request 21. Once the current code has converted and uploaded every session, a lazy run deletes the matching assets and records them in a `prune` step.
 - A matched asset uploaded after the current code's first conversion may be its output, so it stops the deletion and fails the project. In CI, a glob matching any file of the lab's expected output fails the dispatch tests.
 - NWB stays a separate piece of work, starting from a conversion plan.
+
+---
+
+## Request 23 — An NWB plan for the pose
+
+> and hows the NWB stuff going
+
+> go ahead and start to add to the stack
+
+> Continue as set
+
+### What happened
+
+- NWB had not been started. "Follow-up PR" had been read as the dispatch work of Request 22.
+- The new-conversion skills run only on the most capable model at the highest effort. The session ran Opus 5.5 at `xhigh`, while Fable 5.2 was offered and `max` is the highest effort. The requester chose to continue as set.
+- `prompts/nwb-plan.md` drafts the conversion of the pose derivatives to NWB with `ndx-pose` 0.4.0, one file per session, on a branch stacked on the dispatch pull request. It awaits sign-off. Nothing is scaffolded yet.
+- A synthetic file with the planned layout was written with `pynwb` 4.2.0 and checked. `pynwb` validation found nothing, and NWB Inspector flagged only what the metadata plan fills in.
+
+---
+
+## Request 24 — Keep float64, recompute nothing
+
+> why the files so much smaller?
+
+> ehh we should keep float64 if that is the base resolution right
+
+> also we dont want to recompute anything thats kidn of the point
+
+### What happened
+
+- The NWB was smaller for three reasons. The 2D points are stored twice today, in `.slp` and `.h5`, and the NWB holds them once. The plan dropped SLAP-2M's reprojections and camera-frame 3D as recomputable. It also stored float32, as the `ndx-pose` schema names.
+- float64 is kept for pose, confidence and calibration. HDMF reads the schema's float32 as a minimum: a synthetic float64 file keeps float64 and passes `pynwb` validation.
+- Nothing is left out to be recomputed. SLAP-2M's camera-frame 3D and its reprojections into all eight cameras go into the NWB. By the same rule, SLEAP's instance scores, tracking scores and track occupancy go in as one `TimeSeries` per animal and camera.
+- The estimate is now about 45 GB for `000643` and 20 GB for `000642` before compression, against 69 GB and 73 GB of native pose files today.
+
+---
+
+## Request 25 — Side cameras in, for the viewers
+
+> side cameras can still go in as other ndx-pose streams right? and can use descriptions to explain not used for 3D and those other details?
+
+> a big goal here is for data viewers such as neurosift to be able to show the data contents
+
+### What happened
+
+- The SLAP-2M side-camera tracks go into the NWB, each as its own `PoseEstimation` beside the animals' containers, read with `sleap-io` from the `.slp` that is their only file. Descriptions say they come from a separate bottom-up model, are not proofread, and are not used by the 3D.
+- The plan now names its goal, a file viewers such as Neurosift can show. It adds a check of one converted session in Neurosift before the rest are converted, since whether Neurosift has a view for `MultiCameraPoseEstimation`, new in `ndx-pose` 0.4.0, could not be checked from the build sandbox. Series are chunked along time and compressed, so a remote reader can fetch a window.
+
+---
+
+## Request 26 — Plan approved
+
+> Approve the plan
+
+### What happened
+
+- `prompts/nwb-plan.md` is approved, with the decisions of Requests 24 and 25. Its questions for the lab are now Q15 (MouseDyad-10M calibration frame) and Q16 (SLAP-2M track correspondence) in `OPEN_QUESTIONS.md`.
+- Q14 there still named the removed `subject_sex` key and a cohort sex in `participants.tsv`. Both were corrected.
