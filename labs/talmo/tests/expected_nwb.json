@@ -1,0 +1,1471 @@
+{
+  "mouse-dyad-10m": {
+    "derivatives/pipeline-luc3d/sub-164332x181321/ses-20250908152229/sub-164332x181321_ses-20250908152229_behavior+image.nwb": {
+      "identifier": "1c766fcd-844c-5cbb-9d2c-aeebff85cd5e",
+      "session_id": "20250908152229",
+      "session_start_time": "2025-09-08T15:22:38-04:00",
+      "timestamps_reference_time": "2025-09-08T15:22:38-04:00",
+      "session_description": "Male 181321 and female 164332 interacting freely, filmed by 1 synchronized camera at 150.1054 Hz. The lab's code for the session is ACL2MSFSd.",
+      "experiment_description": "MouseDyad-10M. Multi-camera 3D pose of freely interacting male-female mouse pairs. Five hardware-synchronized grayscale cameras at 1280x1024 and about 150.1 fps, two mice per session.",
+      "experimenter": [
+        "Mimica, Bartul"
+      ],
+      "institution": "Princeton University",
+      "lab": "Murthy lab",
+      "keywords": [
+        "3D pose estimation",
+        "multi-animal tracking",
+        "social behavior",
+        "SLEAP",
+        "mouse"
+      ],
+      "related_publications": [
+        "doi:10.64898/2026.11.17.767188"
+      ],
+      "notes": "experimental_code: ACL2MSFSd. It is the lab's code for the session, whose meaning is not documented (Q9). PROVISIONAL (Q9): the source carries no timezone. session_start_time is the local time in the source names, taken to be America/New_York. A Q with a number in this file refers to the open questions of the conversion, https://github.com/brain-bbqs/bbqs-ash/blob/main/labs/talmo/OPEN_QUESTIONS.md.",
+      "source_script_file_name": "convert_luc3d_to_bids.py",
+      "subject": {
+        "type": "Subject",
+        "subject_id": "164332x181321",
+        "species": "Mus musculus",
+        "sex": "U",
+        "age": "P134D/P153D",
+        "strain": "CD-1",
+        "description": "A pair of mice recorded together. The subject is the pair, so sex is U (unknown) and age spans both animals. Male 181321: CD-1, wild type, manipulation: none, born 2025-04-27, aged P134D at this session. Female 164332: CD-1, Esr1-Cre heterozygous, manipulation: AAV-flex-taCasp3-TEVp injected in the PAG to ablate Esr1+ PAG neurons, before these recordings, born 2025-04-08, aged P153D at this session. The pose of each animal is in the MultiCameraPoseEstimation container named after its ID."
+      },
+      "device_models": {
+        "Blackfly S": {
+          "manufacturer": "FLIR",
+          "description": "The camera model the preprint names for both collections, without a model number."
+        }
+      },
+      "devices": {
+        "camera_21241563": {
+          "type": "CalibratedCamera",
+          "description": "Camera with serial number 21241563, the only camera of the session. Its intrinsic matrix, distortion coefficients, rotation and translation are its block of the session's anipose calibration, kept whole beside this file as sub-164332x181321_ses-20250908152229_calibration.toml. The distortion coefficients are in OpenCV's order (k1, k2, p1, p2, k3). The rotation matrix is the calibration's Rodrigues vector as a matrix. Rotation and translation map world coordinates to this camera's frame. PROVISIONAL (Q15): the deposit does not state the unit of the translation. The calibration's world frame is not the arena frame of the 3D pose in this file, and the transform between them is not in the deposit.",
+          "model": "Blackfly S",
+          "serial_number": "21241563",
+          "intrinsic_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                100.5,
+                0.0,
+                31.5
+              ],
+              [
+                0.0,
+                100.5,
+                23.5
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          },
+          "distortion_coefficients": {
+            "dtype": "float64",
+            "values": [
+              -0.2,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rotation_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                0.9553737522296646,
+                -0.2950249405587873,
+                0.014875415923445144
+              ],
+              [
+                0.2950249405587873,
+                0.9504152802551828,
+                -0.09834164685292912
+              ],
+              [
+                0.014875415923445144,
+                0.09834164685292912,
+                0.9950415280255183
+              ]
+            ]
+          },
+          "translation_vector": {
+            "dtype": "float64",
+            "values": [
+              0.0,
+              20.0,
+              30.0
+            ]
+          }
+        }
+      },
+      "acquisition": {
+        "video_21241563": {
+          "type": "ImageSeries",
+          "description": "Video of camera 21241563, 64x48 pixels and 5 frames. It is not stored here. external_file is the path, relative to this file, of the session's video in the raw BIDS dataset of this study (sourcedata/rawbids/). Frame k is at k divided by the session's frame rate, the clock of every series in this file. The video's own properties are in its JSON sidecar.",
+          "format": "external",
+          "external_file": [
+            "../../../../sourcedata/rawbids/sub-164332x181321/ses-20250908152229/beh/sub-164332x181321_ses-20250908152229_recording-21241563_video.mp4"
+          ],
+          "starting_frame": [
+            0
+          ],
+          "num_samples": 5,
+          "dimension": [
+            64,
+            48
+          ],
+          "rate": 150.1054,
+          "starting_time": 0.0,
+          "device": "camera_21241563"
+        }
+      },
+      "behavior": {
+        "description": "Pose of each animal. A MultiCameraPoseEstimation per animal holds its 3D pose and, per camera, its 2D pose. TrackScores series hold SLEAP's per-frame scores of each 2D track.",
+        "containers": {
+          "MultiCameraPoseEstimation_164332": {
+            "type": "MultiCameraPoseEstimation",
+            "description": "3D pose of the female mouse 164332, track 164332_1 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 0 of the session's 1 cameras. A camera whose 2D tracks are not assigned to an animal has them beside this container.",
+            "skeleton": "mouse",
+            "source_software": "LUC3D",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of the female mouse 164332 in 3D, in the arena frame.",
+              "shape": [
+                5,
+                3
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "meters",
+              "reference_frame": "Arena frame, in metres. z is the height above the arena floor, which is at z = 0, and x and y lie in the floor plane. The lab translated and rotated the triangulated points into this frame. The transform from the frame of the camera calibration is not in the deposit (PROVISIONAL, Q15), so these coordinates cannot be projected into the videos with the camera extrinsics of this file.",
+              "rate": 150.1054,
+              "starting_time": 0.0,
+              "data_sha256": "9d0cb3285e4f5d2557e9f427d0eacf163393dc4c00f8e3e442efdab405315d71",
+              "confidence": null
+            },
+            "pose_estimations": {}
+          },
+          "MultiCameraPoseEstimation_181321": {
+            "type": "MultiCameraPoseEstimation",
+            "description": "3D pose of the male mouse 181321, track 181321_0 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 0 of the session's 1 cameras. A camera whose 2D tracks are not assigned to an animal has them beside this container.",
+            "skeleton": "mouse",
+            "source_software": "LUC3D",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of the male mouse 181321 in 3D, in the arena frame.",
+              "shape": [
+                5,
+                3
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "meters",
+              "reference_frame": "Arena frame, in metres. z is the height above the arena floor, which is at z = 0, and x and y lie in the floor plane. The lab translated and rotated the triangulated points into this frame. The transform from the frame of the camera calibration is not in the deposit (PROVISIONAL, Q15), so these coordinates cannot be projected into the videos with the camera extrinsics of this file.",
+              "rate": 150.1054,
+              "starting_time": 0.0,
+              "data_sha256": "6b6dd185be331630117342f19c2e3ec8e0f03bd01f4757b7eb50a0a999adffba",
+              "confidence": null
+            },
+            "pose_estimations": {}
+          },
+          "PoseEstimation_21241563_track0": {
+            "type": "PoseEstimation",
+            "description": "2D track 0 of camera 21241563, over frames 0 to 1 of the video. The camera's file holds 3 tracks for 2 animals, so its tracks are not assigned to an animal and sit beside the animals' containers. Its series start at the track's first frame and are NaN where the track has no point.",
+            "device": "camera_21241563",
+            "source_video": "video_21241563",
+            "skeleton": "mouse",
+            "source_software": "SLEAP",
+            "source_software_version": "1.3.3",
+            "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of 2D track 0 of camera 21241563, in pixels.",
+              "shape": [
+                2,
+                2
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "pixels",
+              "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+              "rate": 150.1054,
+              "starting_time": 0.0,
+              "data_sha256": "5a18f0bf23b883681b5943c47f4e3def3b4f212861a346e4cb46e1af67f0d07c",
+              "confidence": {
+                "shape": [
+                  2
+                ],
+                "dtype": "float64",
+                "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                "sha256": "39fb78db2c7cc9af935cc6cb1b89c939e50254c5e3b1d0d8d172ef7489243b64"
+              }
+            }
+          },
+          "PoseEstimation_21241563_track1": {
+            "type": "PoseEstimation",
+            "description": "2D track 1 of camera 21241563, over frames 0 to 4 of the video. The camera's file holds 3 tracks for 2 animals, so its tracks are not assigned to an animal and sit beside the animals' containers. Its series start at the track's first frame and are NaN where the track has no point.",
+            "device": "camera_21241563",
+            "source_video": "video_21241563",
+            "skeleton": "mouse",
+            "source_software": "SLEAP",
+            "source_software_version": "1.3.3",
+            "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of 2D track 1 of camera 21241563, in pixels.",
+              "shape": [
+                5,
+                2
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "pixels",
+              "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+              "rate": 150.1054,
+              "starting_time": 0.0,
+              "data_sha256": "332b50ce8937e54271f8f9d6373b1aff0471f7c05c0250a56f7baed215392375",
+              "confidence": {
+                "shape": [
+                  5
+                ],
+                "dtype": "float64",
+                "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                "sha256": "1415e81e07247b317b5780cf09390e1460ca5677ee42e08e18f38cc4fbcccba2"
+              }
+            }
+          },
+          "PoseEstimation_21241563_track2": {
+            "type": "PoseEstimation",
+            "description": "2D track 2 of camera 21241563, over frames 2 to 4 of the video. The camera's file holds 3 tracks for 2 animals, so its tracks are not assigned to an animal and sit beside the animals' containers. Its series start at the track's first frame and are NaN where the track has no point.",
+            "device": "camera_21241563",
+            "source_video": "video_21241563",
+            "skeleton": "mouse",
+            "source_software": "SLEAP",
+            "source_software_version": "1.3.3",
+            "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of 2D track 2 of camera 21241563, in pixels.",
+              "shape": [
+                3,
+                2
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "pixels",
+              "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+              "rate": 150.1054,
+              "starting_time": 0.01332397102302782,
+              "data_sha256": "72cd647ef4c225e37eb60cf56df15cf2ef342ad6158c6fbcfeb3c22e8027dacb",
+              "confidence": {
+                "shape": [
+                  3
+                ],
+                "dtype": "float64",
+                "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                "sha256": "9d9cb09f3fa7cc2c4458567d16f5689c7b726544ea217db1f295ef03c6f9a0c5"
+              }
+            }
+          },
+          "Skeletons": {
+            "type": "Skeletons",
+            "skeletons": {
+              "mouse": {
+                "nodes": [
+                  "Nose",
+                  "Head",
+                  "TTI"
+                ],
+                "edges": [
+                  [
+                    2,
+                    1
+                  ],
+                  [
+                    1,
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          "TrackScores_track0_21241563": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of 2D track 0 of camera 21241563, over frames 0 to 1 of the video. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 150.1054,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              2,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "6eeac763830b235d353d3136f758380679fd8130b338b99608a1207a57dfac55"
+          },
+          "TrackScores_track1_21241563": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of 2D track 1 of camera 21241563, over frames 0 to 4 of the video. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 150.1054,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "ac4d6edce587e8ffbef56f2df96c865c3fba9b42679360dfcf8df045112f846e"
+          },
+          "TrackScores_track2_21241563": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of 2D track 2 of camera 21241563, over frames 2 to 4 of the video. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 150.1054,
+            "starting_time": 0.01332397102302782,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              3,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "494d784f3aecec444dd099a042ceec2c19c2b6a44bdb051d410db84a326a998f"
+          }
+        }
+      }
+    },
+    "derivatives/pipeline-luc3d/sub-181313x181321/ses-20250827141755/sub-181313x181321_ses-20250827141755_behavior+image.nwb": {
+      "identifier": "aa8a5d76-4193-504e-93bf-30b9cd4e3b53",
+      "session_id": "20250827141755",
+      "session_start_time": "2025-08-27T14:18:04-04:00",
+      "timestamps_reference_time": "2025-08-27T14:18:04-04:00",
+      "session_description": "Male 181321 and female 181313 interacting freely, filmed by 2 synchronized cameras at 150.1054 Hz. The lab's code for the session is ACL2MSFSd.",
+      "experiment_description": "MouseDyad-10M. Multi-camera 3D pose of freely interacting male-female mouse pairs. Five hardware-synchronized grayscale cameras at 1280x1024 and about 150.1 fps, two mice per session.",
+      "experimenter": [
+        "Mimica, Bartul"
+      ],
+      "institution": "Princeton University",
+      "lab": "Murthy lab",
+      "keywords": [
+        "3D pose estimation",
+        "multi-animal tracking",
+        "social behavior",
+        "SLEAP",
+        "mouse"
+      ],
+      "related_publications": [
+        "doi:10.64898/2026.11.17.767188"
+      ],
+      "notes": "experimental_code: ACL2MSFSd. It is the lab's code for the session, whose meaning is not documented (Q9). PROVISIONAL (Q9): the source carries no timezone. session_start_time is the local time in the source names, taken to be America/New_York. A Q with a number in this file refers to the open questions of the conversion, https://github.com/brain-bbqs/bbqs-ash/blob/main/labs/talmo/OPEN_QUESTIONS.md.",
+      "source_script_file_name": "convert_luc3d_to_bids.py",
+      "subject": {
+        "type": "Subject",
+        "subject_id": "181313x181321",
+        "species": "Mus musculus",
+        "sex": "U",
+        "age": "P122D/P141D",
+        "strain": "CD-1",
+        "description": "A pair of mice recorded together. The subject is the pair, so sex is U (unknown) and age spans both animals. Male 181321: CD-1, wild type, manipulation: none, born 2025-04-27, aged P122D at this session. Female 181313: CD-1, Esr1-Cre heterozygous, manipulation: AAV-flex-taCasp3-TEVp injected in the PAG to ablate Esr1+ PAG neurons, before these recordings, born 2025-04-08, aged P141D at this session. The pose of each animal is in the MultiCameraPoseEstimation container named after its ID."
+      },
+      "device_models": {
+        "Blackfly S": {
+          "manufacturer": "FLIR",
+          "description": "The camera model the preprint names for both collections, without a model number."
+        }
+      },
+      "devices": {
+        "camera_21241563": {
+          "type": "CalibratedCamera",
+          "description": "Camera with serial number 21241563, one of the 2 synchronized cameras of the session. Its intrinsic matrix, distortion coefficients, rotation and translation are its block of the session's anipose calibration, kept whole beside this file as sub-181313x181321_ses-20250827141755_calibration.toml. The distortion coefficients are in OpenCV's order (k1, k2, p1, p2, k3). The rotation matrix is the calibration's Rodrigues vector as a matrix. Rotation and translation map world coordinates to this camera's frame. PROVISIONAL (Q15): the deposit does not state the unit of the translation. The calibration's world frame is not the arena frame of the 3D pose in this file, and the transform between them is not in the deposit.",
+          "model": "Blackfly S",
+          "serial_number": "21241563",
+          "intrinsic_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                100.5,
+                0.0,
+                31.5
+              ],
+              [
+                0.0,
+                100.5,
+                23.5
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          },
+          "distortion_coefficients": {
+            "dtype": "float64",
+            "values": [
+              -0.2,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rotation_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                0.9553737522296646,
+                -0.2950249405587873,
+                0.014875415923445144
+              ],
+              [
+                0.2950249405587873,
+                0.9504152802551828,
+                -0.09834164685292912
+              ],
+              [
+                0.014875415923445144,
+                0.09834164685292912,
+                0.9950415280255183
+              ]
+            ]
+          },
+          "translation_vector": {
+            "dtype": "float64",
+            "values": [
+              0.0,
+              20.0,
+              30.0
+            ]
+          }
+        },
+        "camera_22085397": {
+          "type": "CalibratedCamera",
+          "description": "Camera with serial number 22085397, one of the 2 synchronized cameras of the session. Its intrinsic matrix, distortion coefficients, rotation and translation are its block of the session's anipose calibration, kept whole beside this file as sub-181313x181321_ses-20250827141755_calibration.toml. The distortion coefficients are in OpenCV's order (k1, k2, p1, p2, k3). The rotation matrix is the calibration's Rodrigues vector as a matrix. Rotation and translation map world coordinates to this camera's frame. PROVISIONAL (Q15): the deposit does not state the unit of the translation. The calibration's world frame is not the arena frame of the 3D pose in this file, and the transform between them is not in the deposit.",
+          "model": "Blackfly S",
+          "serial_number": "22085397",
+          "intrinsic_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                101.5,
+                0.0,
+                31.5
+              ],
+              [
+                0.0,
+                101.5,
+                23.5
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          },
+          "distortion_coefficients": {
+            "dtype": "float64",
+            "values": [
+              -0.2,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rotation_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                0.9357548032779188,
+                -0.28316496056507373,
+                0.21019170595074288
+              ],
+              [
+                0.3029327134026371,
+                0.9505806179060915,
+                -0.06803131640494002
+              ],
+              [
+                -0.18054007669439776,
+                0.12733457491763028,
+                0.9752903089530457
+              ]
+            ]
+          },
+          "translation_vector": {
+            "dtype": "float64",
+            "values": [
+              10.0,
+              20.0,
+              30.0
+            ]
+          }
+        }
+      },
+      "acquisition": {
+        "video_21241563": {
+          "type": "ImageSeries",
+          "description": "Video of camera 21241563, 64x48 pixels and 5 frames. It is not stored here. external_file is the path, relative to this file, of the session's video in the raw BIDS dataset of this study (sourcedata/rawbids/). Frame k is at k divided by the session's frame rate, the clock of every series in this file. The video's own properties are in its JSON sidecar.",
+          "format": "external",
+          "external_file": [
+            "../../../../sourcedata/rawbids/sub-181313x181321/ses-20250827141755/beh/sub-181313x181321_ses-20250827141755_recording-21241563_video.mp4"
+          ],
+          "starting_frame": [
+            0
+          ],
+          "num_samples": 5,
+          "dimension": [
+            64,
+            48
+          ],
+          "rate": 150.1054,
+          "starting_time": 0.0,
+          "device": "camera_21241563"
+        },
+        "video_22085397": {
+          "type": "ImageSeries",
+          "description": "Video of camera 22085397, 64x48 pixels and 5 frames. It is not stored here. external_file is the path, relative to this file, of the session's video in the raw BIDS dataset of this study (sourcedata/rawbids/). Frame k is at k divided by the session's frame rate, the clock of every series in this file. The video's own properties are in its JSON sidecar.",
+          "format": "external",
+          "external_file": [
+            "../../../../sourcedata/rawbids/sub-181313x181321/ses-20250827141755/beh/sub-181313x181321_ses-20250827141755_recording-22085397_video.mp4"
+          ],
+          "starting_frame": [
+            0
+          ],
+          "num_samples": 5,
+          "dimension": [
+            64,
+            48
+          ],
+          "rate": 150.1054,
+          "starting_time": 0.0,
+          "device": "camera_22085397"
+        }
+      },
+      "behavior": {
+        "description": "Pose of each animal. A MultiCameraPoseEstimation per animal holds its 3D pose and, per camera, its 2D pose. TrackScores series hold SLEAP's per-frame scores of each 2D track.",
+        "containers": {
+          "MultiCameraPoseEstimation_181313": {
+            "type": "MultiCameraPoseEstimation",
+            "description": "3D pose of the female mouse 181313, track 181313_3 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 2 of the session's 2 cameras.",
+            "skeleton": "mouse",
+            "source_software": "LUC3D",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of the female mouse 181313 in 3D, in the arena frame.",
+              "shape": [
+                5,
+                3
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "meters",
+              "reference_frame": "Arena frame, in metres. z is the height above the arena floor, which is at z = 0, and x and y lie in the floor plane. The lab translated and rotated the triangulated points into this frame. The transform from the frame of the camera calibration is not in the deposit (PROVISIONAL, Q15), so these coordinates cannot be projected into the videos with the camera extrinsics of this file.",
+              "rate": 150.1054,
+              "starting_time": 0.0,
+              "data_sha256": "793dfac607d0aee7fabaeed7bc4b68460459aae336cfe2d07a7b0cfde75b5ceb",
+              "confidence": null
+            },
+            "pose_estimations": {
+              "PoseEstimation_21241563": {
+                "type": "PoseEstimation",
+                "description": "2D pose of the female mouse 181313 in the video of camera 21241563, aligned to the video by frame index. SLEAP predictions of a top-down model with the flow tracker. The lab README calls them SLEAP predictions and the dataset card calls them identity-proofread. This is 2D track 1 of the camera's file. The dataset card says track 0 is always the male and track 1 the female, which the 2D files themselves do not state (PROVISIONAL, Q10).",
+                "device": "camera_21241563",
+                "source_video": "video_21241563",
+                "skeleton": "mouse",
+                "source_software": "SLEAP",
+                "source_software_version": "1.3.3",
+                "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
+                "series": {
+                  "names": [
+                    "Head",
+                    "Nose",
+                    "TTI"
+                  ],
+                  "description": "{node} of the female mouse 181313 in the video of camera 21241563, in pixels.",
+                  "shape": [
+                    5,
+                    2
+                  ],
+                  "dtype": "float64",
+                  "chunks": null,
+                  "compression": null,
+                  "unit": "pixels",
+                  "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+                  "rate": 150.1054,
+                  "starting_time": 0.0,
+                  "data_sha256": "f90c34497017dbb4d2accba340f6e2dbd8fa68105a1d7c375910680ad0a49dab",
+                  "confidence": {
+                    "shape": [
+                      5
+                    ],
+                    "dtype": "float64",
+                    "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                    "sha256": "112c43c2f95ac7b1bb483bed9ff630b7fe04da4702a809d4d73b8db8b58a9bf9"
+                  }
+                }
+              },
+              "PoseEstimation_22085397": {
+                "type": "PoseEstimation",
+                "description": "2D pose of the female mouse 181313 in the video of camera 22085397, aligned to the video by frame index. SLEAP predictions of a top-down model with the flow tracker. The lab README calls them SLEAP predictions and the dataset card calls them identity-proofread. This is 2D track 1 of the camera's file. The dataset card says track 0 is always the male and track 1 the female, which the 2D files themselves do not state (PROVISIONAL, Q10).",
+                "device": "camera_22085397",
+                "source_video": "video_22085397",
+                "skeleton": "mouse",
+                "source_software": "SLEAP",
+                "source_software_version": "1.3.3",
+                "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
+                "series": {
+                  "names": [
+                    "Head",
+                    "Nose",
+                    "TTI"
+                  ],
+                  "description": "{node} of the female mouse 181313 in the video of camera 22085397, in pixels.",
+                  "shape": [
+                    5,
+                    2
+                  ],
+                  "dtype": "float64",
+                  "chunks": null,
+                  "compression": null,
+                  "unit": "pixels",
+                  "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+                  "rate": 150.1054,
+                  "starting_time": 0.0,
+                  "data_sha256": "de48dec77a953b89f852a72c3ab3dde28ac5bc19c21375ceb455d60238fd472f",
+                  "confidence": {
+                    "shape": [
+                      5
+                    ],
+                    "dtype": "float64",
+                    "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                    "sha256": "112c43c2f95ac7b1bb483bed9ff630b7fe04da4702a809d4d73b8db8b58a9bf9"
+                  }
+                }
+              }
+            }
+          },
+          "MultiCameraPoseEstimation_181321": {
+            "type": "MultiCameraPoseEstimation",
+            "description": "3D pose of the male mouse 181321, track 181321_0 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 2 of the session's 2 cameras.",
+            "skeleton": "mouse",
+            "source_software": "LUC3D",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of the male mouse 181321 in 3D, in the arena frame.",
+              "shape": [
+                5,
+                3
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "meters",
+              "reference_frame": "Arena frame, in metres. z is the height above the arena floor, which is at z = 0, and x and y lie in the floor plane. The lab translated and rotated the triangulated points into this frame. The transform from the frame of the camera calibration is not in the deposit (PROVISIONAL, Q15), so these coordinates cannot be projected into the videos with the camera extrinsics of this file.",
+              "rate": 150.1054,
+              "starting_time": 0.0,
+              "data_sha256": "92021a3f95fa59661ac15e06e2a82eea1baf24cc4f5d4d931e4afb65fa3ef633",
+              "confidence": null
+            },
+            "pose_estimations": {
+              "PoseEstimation_21241563": {
+                "type": "PoseEstimation",
+                "description": "2D pose of the male mouse 181321 in the video of camera 21241563, aligned to the video by frame index. SLEAP predictions of a top-down model with the flow tracker. The lab README calls them SLEAP predictions and the dataset card calls them identity-proofread. This is 2D track 0 of the camera's file. The dataset card says track 0 is always the male and track 1 the female, which the 2D files themselves do not state (PROVISIONAL, Q10).",
+                "device": "camera_21241563",
+                "source_video": "video_21241563",
+                "skeleton": "mouse",
+                "source_software": "SLEAP",
+                "source_software_version": "1.3.3",
+                "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
+                "series": {
+                  "names": [
+                    "Head",
+                    "Nose",
+                    "TTI"
+                  ],
+                  "description": "{node} of the male mouse 181321 in the video of camera 21241563, in pixels.",
+                  "shape": [
+                    5,
+                    2
+                  ],
+                  "dtype": "float64",
+                  "chunks": null,
+                  "compression": null,
+                  "unit": "pixels",
+                  "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+                  "rate": 150.1054,
+                  "starting_time": 0.0,
+                  "data_sha256": "498aaba289cd2a2b4514e1eaa9cdff3c9de08d44ceac332a44ad5fcef7ef70eb",
+                  "confidence": {
+                    "shape": [
+                      5
+                    ],
+                    "dtype": "float64",
+                    "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                    "sha256": "ca8bb7c33a0d663c2d7d027d74d8b4cb69af5fcd088a12d492f1783491f3f846"
+                  }
+                }
+              },
+              "PoseEstimation_22085397": {
+                "type": "PoseEstimation",
+                "description": "2D pose of the male mouse 181321 in the video of camera 22085397, aligned to the video by frame index. SLEAP predictions of a top-down model with the flow tracker. The lab README calls them SLEAP predictions and the dataset card calls them identity-proofread. This is 2D track 0 of the camera's file. The dataset card says track 0 is always the male and track 1 the female, which the 2D files themselves do not state (PROVISIONAL, Q10).",
+                "device": "camera_22085397",
+                "source_video": "video_22085397",
+                "skeleton": "mouse",
+                "source_software": "SLEAP",
+                "source_software_version": "1.3.3",
+                "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
+                "series": {
+                  "names": [
+                    "Head",
+                    "Nose",
+                    "TTI"
+                  ],
+                  "description": "{node} of the male mouse 181321 in the video of camera 22085397, in pixels.",
+                  "shape": [
+                    5,
+                    2
+                  ],
+                  "dtype": "float64",
+                  "chunks": null,
+                  "compression": null,
+                  "unit": "pixels",
+                  "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+                  "rate": 150.1054,
+                  "starting_time": 0.0,
+                  "data_sha256": "4fb3098472d72d5bd43926ba966867ab5ed0803686e7ec3f1ce8f4b690bad665",
+                  "confidence": {
+                    "shape": [
+                      5
+                    ],
+                    "dtype": "float64",
+                    "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                    "sha256": "ca8bb7c33a0d663c2d7d027d74d8b4cb69af5fcd088a12d492f1783491f3f846"
+                  }
+                }
+              }
+            }
+          },
+          "Skeletons": {
+            "type": "Skeletons",
+            "skeletons": {
+              "mouse": {
+                "nodes": [
+                  "Nose",
+                  "Head",
+                  "TTI"
+                ],
+                "edges": [
+                  [
+                    2,
+                    1
+                  ],
+                  [
+                    1,
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          "TrackScores_181313_21241563": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of the female mouse 181313 in camera 21241563, 2D track 1 of the camera's file. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 150.1054,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "914a7590be27d54539016e92474576fd310bda28e62450dc99cbfe80f49be0bf"
+          },
+          "TrackScores_181313_22085397": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of the female mouse 181313 in camera 22085397, 2D track 1 of the camera's file. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 150.1054,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "914a7590be27d54539016e92474576fd310bda28e62450dc99cbfe80f49be0bf"
+          },
+          "TrackScores_181321_21241563": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of the male mouse 181321 in camera 21241563, 2D track 0 of the camera's file. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 150.1054,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "7c64eacca4018b657c379ef9051035ab74a26aa011024a3c16f216ee32c3d33c"
+          },
+          "TrackScores_181321_22085397": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of the male mouse 181321 in camera 22085397, 2D track 0 of the camera's file. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 150.1054,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "7c64eacca4018b657c379ef9051035ab74a26aa011024a3c16f216ee32c3d33c"
+          }
+        }
+      }
+    }
+  },
+  "slap-2m": {
+    "derivatives/pipeline-luc3d/sub-cohortW0A0B1/ses-20221007120554/sub-cohortW0A0B1_ses-20221007120554_behavior+image.nwb": {
+      "identifier": "a9ae769f-c800-5618-8020-fe9bf94c9238",
+      "session_id": "20221007120554",
+      "session_start_time": "2022-10-07T12:05:54-04:00",
+      "timestamps_reference_time": "2022-10-07T12:05:54-04:00",
+      "session_description": "1 mouse in the arena, filmed by 2 synchronized cameras at 30 Hz. From the lab's master sheet: obstacle rating 0, difficulty 1, bedding black.",
+      "experiment_description": "SLAP-2M. Multi-camera 3D pose of one to four mice in an arena with graded levels of environmental enrichment. Eight synchronized grayscale cameras at 1280x1024, 30 fps except the 13 sessions of 2022-10-19 at 60 fps.",
+      "experimenter": [
+        "Oline, Stefan N."
+      ],
+      "institution": "Princeton University",
+      "lab": "Falkner lab",
+      "keywords": [
+        "3D pose estimation",
+        "multi-animal tracking",
+        "social behavior",
+        "SLEAP",
+        "mouse"
+      ],
+      "related_publications": [
+        "doi:10.64898/2026.11.17.767188"
+      ],
+      "notes": "PROVISIONAL (Q9): the source carries no timezone. session_start_time is the local time in the source names, taken to be America/New_York. A Q with a number in this file refers to the open questions of the conversion, https://github.com/brain-bbqs/bbqs-ash/blob/main/labs/talmo/OPEN_QUESTIONS.md.",
+      "source_script_file_name": "convert_luc3d_to_bids.py",
+      "subject": {
+        "type": "Subject",
+        "subject_id": "cohortW0A0B1",
+        "species": "Mus musculus",
+        "sex": "O",
+        "age": "P12W/P16W",
+        "strain": "C57BL/6J",
+        "description": "The mice of the session: 1 black mouse (C57BL/6J, wild type, aged P12W/P16W). The subject is this cohort, so sex is O (other) and age spans its animals, as a range in weeks from estimated dates of birth. One mouse of the collection was female and the rest male, and the sessions she is in are not recorded (Q14). The lab gave the mice no IDs, so the pose tracks are numbered and not matched to a coat color."
+      },
+      "device_models": {
+        "Blackfly S": {
+          "manufacturer": "FLIR",
+          "description": "The camera model the preprint names for both collections, without a model number."
+        }
+      },
+      "devices": {
+        "camera_back": {
+          "type": "CalibratedCamera",
+          "description": "Camera back, one of the 2 synchronized cameras of the session. Its intrinsic matrix, distortion coefficients, rotation and translation are its block of the session's anipose calibration, kept whole beside this file as sub-cohortW0A0B1_ses-20221007120554_calibration.toml. The distortion coefficients are in OpenCV's order (k1, k2, p1, p2, k3). The rotation matrix is the calibration's Rodrigues vector as a matrix. Rotation and translation map world coordinates to this camera's frame. The translation is in millimetres. The calibration's world frame is the frame of the 3D series in the MultiCameraPoseEstimation_track<t>_calibrationframe containers.",
+          "model": "Blackfly S",
+          "serial_number": null,
+          "intrinsic_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                100.5,
+                0.0,
+                31.5
+              ],
+              [
+                0.0,
+                100.5,
+                23.5
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          },
+          "distortion_coefficients": {
+            "dtype": "float64",
+            "values": [
+              -0.2,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rotation_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                0.9553737522296646,
+                -0.2950249405587873,
+                0.014875415923445144
+              ],
+              [
+                0.2950249405587873,
+                0.9504152802551828,
+                -0.09834164685292912
+              ],
+              [
+                0.014875415923445144,
+                0.09834164685292912,
+                0.9950415280255183
+              ]
+            ]
+          },
+          "translation_vector": {
+            "dtype": "float64",
+            "values": [
+              0.0,
+              20.0,
+              30.0
+            ]
+          }
+        },
+        "camera_side": {
+          "type": "CalibratedCamera",
+          "description": "Camera side, one of the 2 synchronized cameras of the session. Its intrinsic matrix, distortion coefficients, rotation and translation are its block of the session's anipose calibration, kept whole beside this file as sub-cohortW0A0B1_ses-20221007120554_calibration.toml. The distortion coefficients are in OpenCV's order (k1, k2, p1, p2, k3). The rotation matrix is the calibration's Rodrigues vector as a matrix. Rotation and translation map world coordinates to this camera's frame. The translation is in millimetres. The calibration's world frame is the frame of the 3D series in the MultiCameraPoseEstimation_track<t>_calibrationframe containers.",
+          "model": "Blackfly S",
+          "serial_number": null,
+          "intrinsic_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                101.5,
+                0.0,
+                31.5
+              ],
+              [
+                0.0,
+                101.5,
+                23.5
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          },
+          "distortion_coefficients": {
+            "dtype": "float64",
+            "values": [
+              -0.2,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rotation_matrix": {
+            "dtype": "float64",
+            "values": [
+              [
+                0.9357548032779188,
+                -0.28316496056507373,
+                0.21019170595074288
+              ],
+              [
+                0.3029327134026371,
+                0.9505806179060915,
+                -0.06803131640494002
+              ],
+              [
+                -0.18054007669439776,
+                0.12733457491763028,
+                0.9752903089530457
+              ]
+            ]
+          },
+          "translation_vector": {
+            "dtype": "float64",
+            "values": [
+              10.0,
+              20.0,
+              30.0
+            ]
+          }
+        }
+      },
+      "acquisition": {
+        "video_back": {
+          "type": "ImageSeries",
+          "description": "Video of camera back, 64x48 pixels and 5 frames. It is not stored here. external_file is the path, relative to this file, of the session's video in the raw BIDS dataset of this study (sourcedata/rawbids/). Frame k is at k divided by the session's frame rate, the clock of every series in this file. The video's own properties are in its JSON sidecar.",
+          "format": "external",
+          "external_file": [
+            "../../../../sourcedata/rawbids/sub-cohortW0A0B1/ses-20221007120554/beh/sub-cohortW0A0B1_ses-20221007120554_recording-back_video.mp4"
+          ],
+          "starting_frame": [
+            0
+          ],
+          "num_samples": 5,
+          "dimension": [
+            64,
+            48
+          ],
+          "rate": 30.0,
+          "starting_time": 0.0,
+          "device": "camera_back"
+        },
+        "video_side": {
+          "type": "ImageSeries",
+          "description": "Video of camera side, 64x48 pixels and 5 frames. It is not stored here. external_file is the path, relative to this file, of the session's video in the raw BIDS dataset of this study (sourcedata/rawbids/). Frame k is at k divided by the session's frame rate, the clock of every series in this file. The video's own properties are in its JSON sidecar.",
+          "format": "external",
+          "external_file": [
+            "../../../../sourcedata/rawbids/sub-cohortW0A0B1/ses-20221007120554/beh/sub-cohortW0A0B1_ses-20221007120554_recording-side_video.mp4"
+          ],
+          "starting_frame": [
+            0
+          ],
+          "num_samples": 5,
+          "dimension": [
+            64,
+            48
+          ],
+          "rate": 30.0,
+          "starting_time": 0.0,
+          "device": "camera_side"
+        }
+      },
+      "behavior": {
+        "description": "Pose of each animal and the tracks of the side cameras. A MultiCameraPoseEstimation per animal holds its 3D pose in the arena frame and, per camera, its proofread 2D pose and the reprojection of its 3D pose. A second one per animal holds its 3D pose in the calibration frame. PoseEstimation containers hold the side-camera tracks. TrackScores series hold the per-frame scores of each track.",
+        "containers": {
+          "ArenaLandmarks": {
+            "type": "DynamicTable",
+            "description": "The 4 arena landmarks of the lab's aligned_cage_points3d.h5, in the arena frame of the 3D pose, in millimetres. The lab names no landmark, so the rows are numbered in the file's order.",
+            "columns": {
+              "x": {
+                "description": "x of the landmark in the arena frame, in millimetres.",
+                "shape": [
+                  4
+                ],
+                "dtype": "float64",
+                "sha256": "5beec98129a7461dd35b48830e949f2a94ec102039b3b266f644411ce992ddea"
+              },
+              "y": {
+                "description": "y of the landmark in the arena frame, in millimetres.",
+                "shape": [
+                  4
+                ],
+                "dtype": "float64",
+                "sha256": "7040f1c617637e72563fb30e62a937f7c8f5360fd2ee81ceefe5d37b16b3f50d"
+              },
+              "z": {
+                "description": "z of the landmark in the arena frame, in millimetres.",
+                "shape": [
+                  4
+                ],
+                "dtype": "float64",
+                "sha256": "f624ec88f4cf045182e9e38cdf65df571e6b7cbb4127e5322199f6fb955cc6a6"
+              }
+            }
+          },
+          "MultiCameraPoseEstimation_track0": {
+            "type": "MultiCameraPoseEstimation",
+            "description": "3D pose of the mouse of 3D track 0 in the arena frame. The preprint says the 3D was manually proofread. It does not name the tool that triangulated it, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index. This container also holds the animal's 2D pose in 1 of the session's 2 cameras. A camera whose 2D tracks are not assigned to an animal has them beside this container. The side cameras have no proofread 2D. This container also holds the reprojection of the 3D pose into each camera, as PoseEstimation_<camera>_reprojection.",
+            "skeleton": "mouse",
+            "source_software": "LUC3D",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of the mouse of 3D track 0 in 3D, in the arena frame.",
+              "shape": [
+                5,
+                3
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "millimeters",
+              "reference_frame": "Arena frame, in millimetres. The lab aligned the triangulated points to the arena with the rotation and translation of the session's alignment file, kept beside this file as sub-cohortW0A0B1_ses-20221007120554_desc-arena_calibration.toml. A point p of the calibration frame is R (p - t) in the arena frame, R being the rotation and t the translation of that file.",
+              "rate": 30.0,
+              "starting_time": 0.0,
+              "data_sha256": "c5c5a10e963cef259464e3dbc04a31984c40f8922d100dacfec459402938e297",
+              "confidence": null
+            },
+            "pose_estimations": {
+              "PoseEstimation_back": {
+                "type": "PoseEstimation",
+                "description": "Proofread 2D pose of the mouse of 3D track 0 in the video of camera back, aligned to the video by frame index. SLEAP predictions of a top-down model, proofread by hand. This is 2D track 0 of the camera's proofread file. It is taken to be the same animal as 3D track 0, since the 3D was triangulated from the proofread 2D, which the files themselves do not state (PROVISIONAL, Q16).",
+                "device": "camera_back",
+                "source_video": "video_back",
+                "skeleton": "mouse",
+                "source_software": "SLEAP",
+                "source_software_version": null,
+                "scorer": "221106_013736 centroid and 221106_053443 centered-instance models, then manual proofreading",
+                "series": {
+                  "names": [
+                    "Head",
+                    "Nose",
+                    "TTI"
+                  ],
+                  "description": "{node} of the mouse of 3D track 0 in the video of camera back, in pixels.",
+                  "shape": [
+                    5,
+                    2
+                  ],
+                  "dtype": "float64",
+                  "chunks": null,
+                  "compression": null,
+                  "unit": "pixels",
+                  "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+                  "rate": 30.0,
+                  "starting_time": 0.0,
+                  "data_sha256": "a6d9a9a43091bfc382a52b7b43e5c2286143d4e87d0533c2dda370bdbc117a33",
+                  "confidence": {
+                    "shape": [
+                      5
+                    ],
+                    "dtype": "float64",
+                    "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
+                    "sha256": "32b17a256063a82956b6a2122e6ac5bd3e826a1c7bffc7b76a4039909bd86c7e"
+                  }
+                }
+              },
+              "PoseEstimation_back_reprojection": {
+                "type": "PoseEstimation",
+                "description": "The 3D pose of the mouse of 3D track 0 reprojected into the video of camera back, from the lab's reprojections.h5. A point can fall outside the image. The lab's reprojection file of this camera repeats these points to within rounding, leaves a few of them out, and gives each a score, kept here as the confidence.",
+                "device": "camera_back",
+                "source_video": "video_back",
+                "skeleton": "mouse",
+                "source_software": "LUC3D",
+                "source_software_version": null,
+                "scorer": null,
+                "series": {
+                  "names": [
+                    "Head",
+                    "Nose",
+                    "TTI"
+                  ],
+                  "description": "{node} of the mouse of 3D track 0 reprojected into camera back, in pixels.",
+                  "shape": [
+                    5,
+                    2
+                  ],
+                  "dtype": "float64",
+                  "chunks": null,
+                  "compression": null,
+                  "unit": "pixels",
+                  "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+                  "rate": 30.0,
+                  "starting_time": 0.0,
+                  "data_sha256": "2037cb3b5228c8b1b09619f9710b53a89d6efc606ce4ee265a272da81e4e4ee3",
+                  "confidence": {
+                    "shape": [
+                      5
+                    ],
+                    "dtype": "float64",
+                    "definition": "The point score stored in the lab's reprojection file of this camera, as stored. The deposit does not say how it is computed (Q17). In the files checked it is 0.5 where the camera has no proofread 2D point to compare with, which is everywhere for side and sideL, and otherwise falls from 1 toward 0 as the reprojection moves away from the proofread 2D point. It is 0 where that file leaves the point out.",
+                    "sha256": "ca8bb7c33a0d663c2d7d027d74d8b4cb69af5fcd088a12d492f1783491f3f846"
+                  }
+                }
+              },
+              "PoseEstimation_side_reprojection": {
+                "type": "PoseEstimation",
+                "description": "The 3D pose of the mouse of 3D track 0 reprojected into the video of camera side, from the lab's reprojections.h5. A point can fall outside the image. The lab's reprojection file of this camera repeats these points to within rounding, leaves a few of them out, and gives each a score, kept here as the confidence.",
+                "device": "camera_side",
+                "source_video": "video_side",
+                "skeleton": "mouse",
+                "source_software": "LUC3D",
+                "source_software_version": null,
+                "scorer": null,
+                "series": {
+                  "names": [
+                    "Head",
+                    "Nose",
+                    "TTI"
+                  ],
+                  "description": "{node} of the mouse of 3D track 0 reprojected into camera side, in pixels.",
+                  "shape": [
+                    5,
+                    2
+                  ],
+                  "dtype": "float64",
+                  "chunks": null,
+                  "compression": null,
+                  "unit": "pixels",
+                  "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+                  "rate": 30.0,
+                  "starting_time": 0.0,
+                  "data_sha256": "38cba021625a98c4b441401ce9afe92a3778b507ab02d921f15003f84c554d80",
+                  "confidence": {
+                    "shape": [
+                      5
+                    ],
+                    "dtype": "float64",
+                    "definition": "The point score stored in the lab's reprojection file of this camera, as stored. The deposit does not say how it is computed (Q17). In the files checked it is 0.5 where the camera has no proofread 2D point to compare with, which is everywhere for side and sideL, and otherwise falls from 1 toward 0 as the reprojection moves away from the proofread 2D point. It is 0 where that file leaves the point out.",
+                    "sha256": "412284fc845aaa561aa9c1e173b0f339aba369d26a6b1b557fa0af0e0a7efcb6"
+                  }
+                }
+              }
+            }
+          },
+          "MultiCameraPoseEstimation_track0_calibrationframe": {
+            "type": "MultiCameraPoseEstimation",
+            "description": "3D pose of the mouse of 3D track 0 in the calibration frame, the frame of the camera extrinsics of this file, from the lab's points3d.h5. MultiCameraPoseEstimation_track0 holds the same pose in the arena frame, with the 2D pose of each camera.",
+            "skeleton": "mouse",
+            "source_software": "LUC3D",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of the mouse of 3D track 0 in 3D, in the calibration frame.",
+              "shape": [
+                5,
+                3
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "millimeters",
+              "reference_frame": "Calibration frame, in millimetres. This is the world frame of the camera calibration, in which the rotation and translation of each CalibratedCamera of this file are expressed.",
+              "rate": 30.0,
+              "starting_time": 0.0,
+              "data_sha256": "a3ca3dceab9dd350b3c3bb3f0661469a7c6ffe09807c9102888a1460253c5f93",
+              "confidence": null
+            },
+            "pose_estimations": {}
+          },
+          "PoseEstimation_side_track0": {
+            "type": "PoseEstimation",
+            "description": "2D track 0 of camera side, over frames 0 to 2 of the video. It comes from a separate bottom-up model for the side cameras, is not proofread, and is not used by the 3D pose. A track here is a fragment the tracker followed, not an animal, so it sits beside the animals' containers and its number means nothing in another camera. Its series start at the track's first frame and are NaN where the track has no point.",
+            "device": "camera_side",
+            "source_video": "video_side",
+            "skeleton": "mouse",
+            "source_software": "sleap-nn",
+            "source_software_version": "0.2.0",
+            "scorer": "260321_155949.bottomup.n=3558",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of 2D track 0 of camera side, in pixels.",
+              "shape": [
+                3,
+                2
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "pixels",
+              "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+              "rate": 30.0,
+              "starting_time": 0.0,
+              "data_sha256": "cbcdfb43dccaba58b29fa8848939d9cd67939be45370e0bed9ab4ced6a4e49ce",
+              "confidence": {
+                "shape": [
+                  3
+                ],
+                "dtype": "float64",
+                "definition": "The side-camera model's score of each predicted point, stored as sleap-nn wrote it, without rescaling. It can exceed 1. It is NaN where the track has no point.",
+                "sha256": "e416a5a03f73b60a2397861f278922db8887475edd88da7a34b11b9b0c51b0f3"
+              }
+            }
+          },
+          "PoseEstimation_side_track1": {
+            "type": "PoseEstimation",
+            "description": "2D track 1 of camera side, over frames 3 to 4 of the video. It comes from a separate bottom-up model for the side cameras, is not proofread, and is not used by the 3D pose. A track here is a fragment the tracker followed, not an animal, so it sits beside the animals' containers and its number means nothing in another camera. Its series start at the track's first frame and are NaN where the track has no point.",
+            "device": "camera_side",
+            "source_video": "video_side",
+            "skeleton": "mouse",
+            "source_software": "sleap-nn",
+            "source_software_version": "0.2.0",
+            "scorer": "260321_155949.bottomup.n=3558",
+            "series": {
+              "names": [
+                "Head",
+                "Nose",
+                "TTI"
+              ],
+              "description": "{node} of 2D track 1 of camera side, in pixels.",
+              "shape": [
+                2,
+                2
+              ],
+              "dtype": "float64",
+              "chunks": null,
+              "compression": null,
+              "unit": "pixels",
+              "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
+              "rate": 30.0,
+              "starting_time": 0.1,
+              "data_sha256": "7403267b3c7bf7e0f563a26e321c2916c81bcaad863912e095fc64d4ee1707e7",
+              "confidence": {
+                "shape": [
+                  2
+                ],
+                "dtype": "float64",
+                "definition": "The side-camera model's score of each predicted point, stored as sleap-nn wrote it, without rescaling. It can exceed 1. It is NaN where the track has no point.",
+                "sha256": "3b613672aa1554584c5da2b756c0f6da578ff18e2eb7d4ee105fa278c423f0ab"
+              }
+            }
+          },
+          "Skeletons": {
+            "type": "Skeletons",
+            "skeletons": {
+              "mouse": {
+                "nodes": [
+                  "Nose",
+                  "Head",
+                  "TTI"
+                ],
+                "edges": [
+                  [
+                    2,
+                    1
+                  ],
+                  [
+                    1,
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          "TrackScores_track0_back": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of the mouse of 3D track 0 in camera back, 2D track 0 of the camera's file. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "unit": "a.u.",
+            "rate": 30.0,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "377b4c14e0166b0d21e903512359fca5bb37046d3e09ec49469e3af7fc707311"
+          },
+          "TrackScores_track0_back_reprojection": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of the reprojection of the mouse of 3D track 0 into camera back, as stored in the lab's reprojection file of this camera. The deposit does not say how the scores are computed (Q17). Columns: 0 is the instance score, 1 is the tracking score, and 2 is the track occupancy, which is 1 in a frame where the file has an instance of the track.",
+            "unit": "a.u.",
+            "rate": 30.0,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "7c64eacca4018b657c379ef9051035ab74a26aa011024a3c16f216ee32c3d33c"
+          },
+          "TrackScores_track0_side": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of 2D track 0 of camera side, over frames 0 to 2 of the video. Columns: 0 is the model's instance score and 1 is the tracker's tracking score, both as stored in the predictions file. Both are NaN in a frame where the track has no instance.",
+            "unit": "a.u.",
+            "rate": 30.0,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              3,
+              2
+            ],
+            "dtype": "float64",
+            "sha256": "6dc45cef32356e1d1fc6adb2e5003a5c8550cf5fab150dd333deabadb5a0f7ed"
+          },
+          "TrackScores_track0_side_reprojection": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of the reprojection of the mouse of 3D track 0 into camera side, as stored in the lab's reprojection file of this camera. The deposit does not say how the scores are computed (Q17). Columns: 0 is the instance score, 1 is the tracking score, and 2 is the track occupancy, which is 1 in a frame where the file has an instance of the track.",
+            "unit": "a.u.",
+            "rate": 30.0,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "67e56487405387b4b87a49a470ab4001cc6659de003ddf0956a40bc51dde6138"
+          },
+          "TrackScores_track1_side": {
+            "type": "TimeSeries",
+            "description": "Per-frame scores of 2D track 1 of camera side, over frames 3 to 4 of the video. Columns: 0 is the model's instance score and 1 is the tracker's tracking score, both as stored in the predictions file. Both are NaN in a frame where the track has no instance.",
+            "unit": "a.u.",
+            "rate": 30.0,
+            "starting_time": 0.1,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              2,
+              2
+            ],
+            "dtype": "float64",
+            "sha256": "0d0af63f9d601a7d8cde85ec7658839f2c508c65c8b56665cf301a33451ed8f1"
+          }
+        }
+      }
+    }
+  }
+}

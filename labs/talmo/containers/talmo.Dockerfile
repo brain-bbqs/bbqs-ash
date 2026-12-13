@@ -16,7 +16,7 @@
 FROM neurodebian:trixie
 
 LABEL org.opencontainers.image.source="https://github.com/brain-bbqs/bbqs-ash"
-LABEL org.opencontainers.image.description="Pinned runtime environment for the Talmo-lab LUC3D-to-BIDS conversion pipeline (labs/talmo/)."
+LABEL org.opencontainers.image.description="Pinned runtime environment for the Talmo-lab LUC3D conversion pipeline, BIDS with NWB pose (labs/talmo/)."
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

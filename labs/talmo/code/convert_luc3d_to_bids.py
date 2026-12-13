@@ -8,9 +8,12 @@ its collection under ``--input`` and writing the study under ``--output``::
       dataset_description.json
       README
       sourcedata/rawbids/           DatasetType "raw", BEP047 videos with JSON sidecars
-      derivatives/pipeline-luc3d/   2D pose, 3D pose, reprojections, calibration and models, native files
+      derivatives/pipeline-luc3d/   one NWB file per session holding its pose, plus the calibration files
+                                    and the models in their native formats
 
-Videos and pose files are copied byte-for-byte under BIDS names. Nothing is re-encoded.
+Videos, calibration files and models are copied byte-for-byte under BIDS names. Nothing is re-encoded.
+Each session's 2D pose, 3D pose, reprojections and scores are written into one NWB file with ``ndx-pose``,
+every value at the float64 precision of its source file.
 
 A session whose ``scans.tsv`` already exists is skipped unless ``--overwrite`` is given. Dispatch appends
 it when this file or the config changes. Sessions convert in parallel, one worker per CPU unless ``--jobs``
@@ -38,17 +41,30 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import traceback
+import uuid
+import zoneinfo
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 import h5py
+import hdmf.backends.hdf5.h5_utils
+import hdmf.common
+import hdmf.data_utils
+import ndx_pose
+import numpy
+import pynwb
+import pynwb.device
+import pynwb.file
+import pynwb.image
+import sleap_io
 import tomllib
 import tqdm
 import yaml
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 RAW_DATASET = "sourcedata/rawbids"
 DERIVATIVE_DATASET = "derivatives/pipeline-luc3d"
@@ -59,6 +75,8 @@ DERIVATIVE_DOCUMENTS_DIRECTORY = "derivatives/pipeline-luc3d"
 DERIVATIVE_DOCUMENTS = {"mouse_skeleton.toml"}
 LAB_README = "README.md"
 RAW_LINK_NAME = "rawbids"
+CODE_URL = "https://github.com/brain-bbqs/bbqs-ash/tree/main/labs/talmo"
+OPEN_QUESTIONS_URL = "https://github.com/brain-bbqs/bbqs-ash/blob/main/labs/talmo/OPEN_QUESTIONS.md"
 
 H264_PROFILE_IDC = {
     "Constrained Baseline": "4240",
@@ -86,6 +104,7 @@ class Context:
 
     settings: dict[str, Any]
     dataset: dict[str, Any]
+    dataset_key: str
     collection_dir: Path
     output_dir: Path
     ffprobe_bin: str
@@ -110,6 +129,27 @@ class SessionOutcome:
     participant_row: dict[str, Any] = dataclasses.field(default_factory=dict)
     ignored: list[str] = dataclasses.field(default_factory=list)
     warnings: list[str] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class CameraVideo:
+    """What the NWB needs of one camera's video."""
+
+    file_name: str
+    frame_count: int | None
+    frame_rate: float | None
+    width: int | None
+    height: int | None
+
+
+@dataclasses.dataclass
+class Track2D:
+    """One track of one camera's 2D file, as arrays over frames."""
+
+    points: numpy.ndarray
+    confidence: numpy.ndarray
+    scores: numpy.ndarray
+    first_frame: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -355,8 +395,8 @@ def emit_video(
     camera: str,
     extra: dict[str, Any],
     outcome: SessionOutcome,
-) -> str:
-    """Place one camera's video in the raw dataset with its sidecar. Returns its name.
+) -> CameraVideo:
+    """Place one camera's video in the raw dataset with its sidecar. Returns what the NWB needs of it.
 
     The sidecar holds what this video measures or names. What every video shares is in the raw
     dataset's root ``video.json`` (see ``write_dataset_files``)."""
@@ -375,8 +415,14 @@ def emit_video(
 
     place_file(source=source, destination=directory / f"{stem}.mp4", link=ctx.link, overwrite=ctx.overwrite)
     write_json(path=directory / f"{stem}.json", data=sidecar)
-    name = f"{stem}.mp4"
-    return name
+    video = CameraVideo(
+        file_name=f"{stem}.mp4",
+        frame_count=sidecar.get("VideoFrameCount"),
+        frame_rate=sidecar.get("VideoFrameRate"),
+        width=sidecar.get("ImageWidth"),
+        height=sidecar.get("ImageHeight"),
+    )
+    return video
 
 
 def emit_derivative(
@@ -413,10 +459,10 @@ def optional_match(*, directory: Path, pattern: str) -> Path | None:
     return match
 
 
-def write_scans(*, ctx: Context, subject: str, session: str, videos: list[str], acq_time: str) -> None:
+def write_scans(*, ctx: Context, subject: str, session: str, videos: list[CameraVideo], acq_time: str) -> None:
     stem = session_stem(subject=subject, session=session)
     directory = ctx.output_dir / RAW_DATASET / f"sub-{subject}" / f"ses-{session}"
-    rows = [{"filename": f"beh/{video}", "acq_time": acq_time} for video in sorted(videos)]
+    rows = [{"filename": f"beh/{name}", "acq_time": acq_time} for name in sorted(video.file_name for video in videos)]
     # Written last. Its presence marks the session as converted.
     write_tsv(path=directory / f"{stem}_scans.tsv", columns=["filename", "acq_time"], rows=rows)
 
@@ -442,6 +488,663 @@ def report_leftovers(*, session_dir: Path, handled: set[Path], outcome: SessionO
     for path in sorted(session_dir.rglob("*")):
         if path.is_file() and path not in handled:
             outcome.ignored.append(relative_source(path=path, ctx=ctx))
+
+
+# ---------------------------------------------------------------------------
+# NWB: one file per session for the pose, written with ndx-pose
+# ---------------------------------------------------------------------------
+#
+# The file replaces the 2D and 3D pose files the derivative used to hold in their native formats. Each
+# animal gets one MultiCameraPoseEstimation, holding its 3D series and one PoseEstimation per camera.
+# Everything is aligned by frame index: every series starts at 0 and runs at the session's frame rate.
+
+NWB_SUFFIX = "behavior+image"
+NWB_NAMESPACE = "https://github.com/brain-bbqs/bbqs-ash/labs/talmo"
+SKELETON_NAME = "mouse"
+# A series is cut into chunks of this many frames and gzipped, so that a remote reader fetches a window
+# of the recording, not the whole series.
+CHUNK_FRAMES = 16384
+# A shorter series stays one contiguous block. The chunk index HDF5 keeps for a chunked dataset is larger
+# than what compression saves on a short one, and the SLAP-2M side cameras hold thousands of short tracks.
+COMPRESS_FROM_FRAMES = 1024
+# HDF5 allocates metadata in blocks of this size. With the big arrays written last (see ``DeferredArray``),
+# blocks of 1 MiB keep every object header and attribute in the first megabytes of the file.
+META_BLOCK_BYTES = 1024 * 1024
+# h5py serializes every HDF5 call, so sessions gain nothing by writing their NWB files side by side.
+# Taking turns keeps one session's pose arrays in memory at a time.
+NWB_LOCK = threading.Lock()
+# Per-camera reprojection files repeat reprojections.h5 to within rounding. A larger difference is reported.
+REPROJECTION_TOLERANCE = 1e-6
+
+PIXEL_FRAME = (
+    "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the "
+    "centre of the top-left pixel, as SLEAP stores points."
+)
+SLEAP_CONFIDENCE = (
+    "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. "
+    "It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame "
+    "where the track has none."
+)
+ANALYSIS_SCORE_COLUMNS = (
+    "Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which "
+    "is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where "
+    "the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the "
+    "analysis file SLEAP exported."
+)
+
+
+def nwb_path(*, ctx: Context, subject: str, session: str) -> Path:
+    directory = session_directory(ctx=ctx, dataset=DERIVATIVE_DATASET, subject=subject, session=session)
+    path = directory / f"{session_stem(subject=subject, session=session)}_{NWB_SUFFIX}.nwb"
+    return path
+
+
+def nwb_identifier(*, dataset_key: str, session: str) -> str:
+    """A UUID5 of the dataset key and session label, so that a rerun writes the same identifier."""
+    identifier = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{NWB_NAMESPACE}/{dataset_key}/ses-{session}"))
+    return identifier
+
+
+def rotation_matrix(rotation_vector: list[float], /) -> numpy.ndarray:
+    """The matrix of an axis-angle (Rodrigues) rotation vector, by Rodrigues' formula."""
+    vector = numpy.asarray(rotation_vector, dtype=numpy.float64)
+    angle = float(numpy.linalg.norm(vector))
+    if angle == 0.0:
+        return numpy.eye(3)
+    x, y, z = vector / angle
+    cross = numpy.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    matrix = numpy.eye(3) + numpy.sin(angle) * cross + (1.0 - numpy.cos(angle)) * (cross @ cross)
+    return matrix
+
+
+class DeferredArray(hdmf.data_utils.GenericDataChunkIterator):
+    """An array that HDMF writes after the rest of the file, in one piece.
+
+    HDMF creates every group, attribute and short dataset first and fills iterators last. All a remote
+    reader needs to list the file then sits at its start, not scattered among the data."""
+
+    def __init__(self, *, array: numpy.ndarray, chunk_shape: tuple[int, ...]) -> None:
+        self.array = array
+        super().__init__(buffer_shape=array.shape, chunk_shape=chunk_shape)
+
+    def _get_data(self, selection: tuple[slice, ...]) -> numpy.ndarray:
+        return self.array[selection]
+
+    def _get_maxshape(self) -> tuple[int, ...]:
+        return self.array.shape
+
+    def _get_dtype(self) -> numpy.dtype:
+        return self.array.dtype
+
+
+def stored(array: numpy.ndarray, /) -> Any:
+    """Chunk a long array along time and gzip it. A short one is stored as it is (see ``COMPRESS_FROM_FRAMES``)."""
+    frames = array.shape[0]
+    if frames < COMPRESS_FROM_FRAMES:
+        return array
+    chunks = (min(frames, CHUNK_FRAMES), *array.shape[1:])
+    wrapped = hdmf.backends.hdf5.h5_utils.H5DataIO(
+        data=DeferredArray(array=array, chunk_shape=chunks),
+        chunks=chunks,
+        compression="gzip",
+        compression_opts=4,
+        shuffle=True,
+    )
+    return wrapped
+
+
+def plural(*, count: int, noun: str) -> str:
+    text = f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+    return text
+
+
+def count_mice(*, count: int, kind: str = "") -> str:
+    """``1 white mouse``, ``3 mice``."""
+    text = f"{count} {kind} {'mouse' if count == 1 else 'mice'}".replace("  ", " ")
+    return text
+
+
+def doi_references(references: list[str], /) -> list[str]:
+    """``https://doi.org/10.1/x`` becomes ``doi:10.1/x``. Other links are not publications."""
+    prefix = "https://doi.org/"
+    publications = [f"doi:{link.removeprefix(prefix)}" for link in references if link.startswith(prefix)]
+    return publications
+
+
+def new_nwbfile(
+    *,
+    ctx: Context,
+    session: str,
+    acq_time: str,
+    session_description: str,
+    notes: list[str],
+    subject: pynwb.file.Subject,
+) -> pynwb.NWBFile:
+    dataset, metadata = ctx.dataset, ctx.dataset["nwb"]
+    timezone = zoneinfo.ZoneInfo(metadata["timezone"])
+    standing_notes = [
+        f"PROVISIONAL (Q9): the source carries no timezone. session_start_time is the local time in the "
+        f"source names, taken to be {metadata['timezone']}.",
+        f"A Q with a number in this file refers to the open questions of the conversion, {OPEN_QUESTIONS_URL}.",
+    ]
+    nwbfile = pynwb.NWBFile(
+        session_description=session_description,
+        identifier=nwb_identifier(dataset_key=ctx.dataset_key, session=session),
+        session_start_time=datetime.datetime.fromisoformat(acq_time).replace(tzinfo=timezone),
+        session_id=session,
+        experimenter=metadata["experimenter"],
+        institution=metadata["institution"],
+        lab=metadata["lab"],
+        keywords=metadata["keywords"],
+        experiment_description=f"{dataset['name']}. {dataset['description']}",
+        related_publications=doi_references(ctx.settings["references"]),
+        notes=" ".join([*notes, *standing_notes]),
+        source_script=f"convert_luc3d_to_bids.py {__version__}, {CODE_URL}",
+        source_script_file_name="convert_luc3d_to_bids.py",
+        subject=subject,
+    )
+    return nwbfile
+
+
+def skeleton_nodes(ctx: Context, /) -> list[str]:
+    nodes = ctx.skeleton.get("NodeNames")
+    if not nodes:
+        raise SourceDataError("mouse_skeleton.toml is missing or names no nodes, and the NWB series are named by node")
+    return nodes
+
+
+def add_skeleton(*, behavior: pynwb.ProcessingModule, ctx: Context) -> ndx_pose.Skeleton:
+    nodes = skeleton_nodes(ctx)
+    edges = [[nodes.index(start), nodes.index(end)] for start, end in ctx.skeleton.get("Edges", [])]
+    skeleton = ndx_pose.Skeleton(
+        name=SKELETON_NAME, nodes=nodes, edges=numpy.array(edges, dtype="uint8").reshape(-1, 2)
+    )
+    behavior.add(ndx_pose.Skeletons(skeletons=[skeleton]))
+    return skeleton
+
+
+def add_camera(
+    *,
+    nwbfile: pynwb.NWBFile,
+    ctx: Context,
+    subject: str,
+    session: str,
+    label: str,
+    video: CameraVideo,
+    parameters: dict[str, Any],
+    rate: float,
+    model: pynwb.device.DeviceModel,
+    serial_number: str | None,
+    camera_count: int,
+) -> tuple[ndx_pose.CalibratedCamera, pynwb.image.ImageSeries]:
+    """One camera as a calibrated device, and its video as an external series linked by relative path."""
+    missing = [key for key in ("matrix", "distortions", "rotation", "translation") if key not in parameters]
+    if missing:
+        raise SourceDataError(f"The calibration of camera {label} lacks {missing}")
+    if video.frame_count is None:
+        raise SourceDataError(f"{video.file_name} has no frame count, which an external NWB video series needs")
+    what = f"Camera {label}" if serial_number is None else f"Camera with serial number {label}"
+    among = "the only camera" if camera_count == 1 else f"one of the {camera_count} synchronized cameras"
+    camera = ndx_pose.CalibratedCamera(
+        name=f"camera_{label}",
+        description=(
+            f"{what}, {among} of the session. Its intrinsic matrix, distortion coefficients, rotation and "
+            f"translation are its block of the session's anipose calibration, kept whole beside this file as "
+            f"{session_stem(subject=subject, session=session)}_calibration.toml. The distortion coefficients "
+            f"are in OpenCV's order (k1, k2, p1, p2, k3). The rotation matrix is the calibration's Rodrigues "
+            f"vector as a matrix. Rotation and translation map world coordinates to this camera's frame. "
+            f"{ctx.dataset['nwb']['pose_3d']['calibration_note']}"
+        ),
+        intrinsic_matrix=numpy.asarray(parameters["matrix"], dtype=numpy.float64),
+        distortion_coefficients=numpy.asarray(parameters["distortions"], dtype=numpy.float64),
+        rotation_matrix=rotation_matrix(parameters["rotation"]),
+        translation_vector=numpy.asarray(parameters["translation"], dtype=numpy.float64),
+        model=model,
+        **({} if serial_number is None else {"serial_number": serial_number}),
+    )
+    nwbfile.add_device(camera)
+
+    video_path = session_directory(ctx=ctx, dataset=RAW_DATASET, subject=subject, session=session) / video.file_name
+    start = nwb_path(ctx=ctx, subject=subject, session=session).parent
+    series = pynwb.image.ImageSeries(
+        name=f"video_{label}",
+        description=(
+            f"Video of camera {label}, {video.width}x{video.height} pixels and {video.frame_count} frames. It "
+            f"is not stored here. external_file is the path, relative to this file, of the session's video "
+            f"in the raw BIDS dataset of this study ({RAW_DATASET}/). Frame k is at k divided by the "
+            f"session's frame rate, the clock of every series in this file. The video's own properties are "
+            f"in its JSON sidecar."
+        ),
+        external_file=[Path(os.path.relpath(video_path, start=start)).as_posix()],
+        format="external",
+        starting_frame=[0],
+        num_samples=video.frame_count,
+        **({} if None in (video.width, video.height) else {"dimension": [video.width, video.height]}),
+        starting_time=0.0,
+        rate=rate,
+        device=camera,
+    )
+    nwbfile.add_acquisition(series)
+    return camera, series
+
+
+def add_cameras(
+    *,
+    nwbfile: pynwb.NWBFile,
+    ctx: Context,
+    subject: str,
+    session: str,
+    videos: dict[str, CameraVideo],
+    calibrations: dict[str, dict[str, Any]],
+    rate: float,
+    serial_numbers: bool,
+) -> dict[str, tuple[ndx_pose.CalibratedCamera, pynwb.image.ImageSeries]]:
+    camera_settings = ctx.settings["camera"]
+    model = pynwb.device.DeviceModel(
+        name=camera_settings["ManufacturersModelName"],
+        manufacturer=camera_settings["Manufacturer"],
+        description="The camera model the preprint names for both collections, without a model number.",
+    )
+    nwbfile.add_device_model(model)
+    cameras = {
+        camera: add_camera(
+            nwbfile=nwbfile,
+            ctx=ctx,
+            subject=subject,
+            session=session,
+            label=recording_label(camera),
+            video=videos[camera],
+            parameters=calibrations[camera],
+            rate=rate,
+            model=model,
+            serial_number=camera if serial_numbers else None,
+            camera_count=len(videos),
+        )
+        for camera in videos
+    }
+    return cameras
+
+
+def node_series(
+    *,
+    nodes: list[str],
+    points: numpy.ndarray,
+    unit: str,
+    reference_frame: str,
+    rate: float,
+    description: str,
+    confidence: numpy.ndarray | None = None,
+    confidence_definition: str | None = None,
+    first_frame: int = 0,
+) -> list[ndx_pose.PoseEstimationSeries]:
+    """One series per skeleton node, from points shaped (frames, nodes, dimensions)."""
+    if points.shape[1] != len(nodes):
+        raise SourceDataError(f"A pose array holds {points.shape[1]} nodes, the skeleton names {len(nodes)}")
+    series = []
+    for index, node in enumerate(nodes):
+        scores = {}
+        if confidence is not None:
+            scores = {"confidence": stored(confidence[:, index]), "confidence_definition": confidence_definition}
+        series.append(
+            ndx_pose.PoseEstimationSeries(
+                name=node,
+                description=description.format(node=node),
+                data=stored(points[:, index, :]),
+                unit=unit,
+                reference_frame=reference_frame,
+                starting_time=first_frame / rate,
+                rate=rate,
+                **scores,
+            )
+        )
+    return series
+
+
+def score_series(
+    *, name: str, scores: numpy.ndarray, rate: float, description: str, first_frame: int = 0
+) -> pynwb.TimeSeries:
+    series = pynwb.TimeSeries(
+        name=name,
+        description=description,
+        data=stored(scores),
+        unit="a.u.",
+        starting_time=first_frame / rate,
+        rate=rate,
+    )
+    return series
+
+
+def check_node_names(*, file: h5py.File, nodes: list[str], path: Path) -> None:
+    if "node_names" in file:
+        named = [_plain(name) for name in file["node_names"][()]]
+        if named != nodes:
+            raise SourceDataError(f"{path.name} names its nodes {named}, the skeleton names {nodes}")
+
+
+def read_analysis_tracks(*, path: Path, nodes: list[str]) -> list[Track2D]:
+    """The tracks of a SLEAP analysis file, whose arrays are (track, xy, node, frame).
+
+    Points and scores stay views of the arrays read, so a camera's 2D is held in memory once."""
+    with h5py.File(path, "r") as file:
+        check_node_names(file=file, nodes=nodes, path=path)
+        tracks = file["tracks"][()]
+        point_scores = file["point_scores"][()]
+        instance_scores = file["instance_scores"][()]
+        tracking_scores = file["tracking_scores"][()]
+        occupancy = file["track_occupancy"][()]
+    count, frames = tracks.shape[0], tracks.shape[3]
+    expected = {
+        "tracks": (count, 2, len(nodes), frames),
+        "point_scores": (count, len(nodes), frames),
+        "instance_scores": (count, frames),
+        "tracking_scores": (count, frames),
+        "track_occupancy": (frames, count),
+    }
+    found = {
+        "tracks": tracks.shape,
+        "point_scores": point_scores.shape,
+        "instance_scores": instance_scores.shape,
+        "tracking_scores": tracking_scores.shape,
+        "track_occupancy": occupancy.shape,
+    }
+    if found != expected:
+        raise SourceDataError(f"{path.name} has shapes {found}, expected {expected}")
+    read = [
+        Track2D(
+            points=numpy.transpose(tracks[track], (2, 1, 0)),
+            confidence=point_scores[track].T,
+            scores=numpy.column_stack(
+                [instance_scores[track], tracking_scores[track], occupancy[:, track].astype(numpy.float64)]
+            ),
+        )
+        for track in range(count)
+    ]
+    return read
+
+
+def trim_to_occupied(track: Track2D, /) -> Track2D | None:
+    """Cut an analysis file's track to the span from its first to its last frame that holds anything.
+
+    None if no frame does. A frame holds something when it has a point, a score, or a set occupancy."""
+    held = ~numpy.isnan(track.points).all(axis=(1, 2)) | ~numpy.isnan(track.confidence).all(axis=1)
+    held |= ~numpy.isnan(track.scores[:, :2]).all(axis=1) | (track.scores[:, 2] > 0)
+    occupied = numpy.flatnonzero(held)
+    if occupied.size == 0:
+        return None
+    first, last = int(occupied[0]), int(occupied[-1]) + 1
+    trimmed = Track2D(
+        points=track.points[first:last],
+        confidence=track.confidence[first:last],
+        scores=track.scores[first:last],
+        first_frame=track.first_frame + first,
+    )
+    return trimmed
+
+
+def read_slp_tracks(*, path: Path, nodes: list[str]) -> tuple[list[Track2D | None], dict[str, Any]]:
+    """The tracks of a SLEAP labels file, each over the span from its first to its last instance.
+
+    Read instance by instance, since sleap-io's whole-file array is float32 and the file holds float64.
+    Returns the tracks in the file's order, None for one without instances, and the file's provenance."""
+    labels = sleap_io.load_slp(str(path), open_videos=False)
+    named = [node.name for node in labels.skeleton.nodes]
+    if named != nodes:
+        raise SourceDataError(f"{path.name} names its nodes {named}, the skeleton names {nodes}")
+    index_of = {id(track): index for index, track in enumerate(labels.tracks)}
+    found: dict[int, dict[int, Any]] = {index: {} for index in range(len(labels.tracks))}
+    for frame in labels.labeled_frames:
+        for instance in frame.instances:
+            if not isinstance(instance, sleap_io.PredictedInstance):
+                raise SourceDataError(f"{path.name} has a hand-labeled instance in frame {frame.frame_idx}")
+            if instance.track is None:
+                raise SourceDataError(f"{path.name} has an instance without a track in frame {frame.frame_idx}")
+            index = index_of[id(instance.track)]
+            if frame.frame_idx in found[index]:
+                raise SourceDataError(f"{path.name} has two instances of one track in frame {frame.frame_idx}")
+            found[index][frame.frame_idx] = instance
+    tracks: list[Track2D | None] = []
+    for index in range(len(labels.tracks)):
+        instances = found[index]
+        if not instances:
+            tracks.append(None)
+            continue
+        first, last = min(instances), max(instances) + 1
+        points = numpy.full((last - first, len(nodes), 2), numpy.nan)
+        confidence = numpy.full((last - first, len(nodes)), numpy.nan)
+        scores = numpy.full((last - first, 2), numpy.nan)
+        for frame_index, instance in instances.items():
+            row = frame_index - first
+            points[row] = instance.numpy()
+            confidence[row] = instance.points["score"]
+            scores[row] = [numpy.nan if score is None else score for score in (instance.score, instance.tracking_score)]
+        tracks.append(Track2D(points=points, confidence=confidence, scores=scores, first_frame=first))
+    provenance = dict(labels.provenance or {})
+    return tracks, provenance
+
+
+def read_points3d(*, path: Path, nodes: list[str]) -> numpy.ndarray:
+    """A 3D file's ``tracks``, shaped (frames, tracks, nodes, xyz)."""
+    with h5py.File(path, "r") as file:
+        check_node_names(file=file, nodes=nodes, path=path)
+        points = file["tracks"][()]
+    if points.ndim != 4 or points.shape[2:] != (len(nodes), 3):
+        raise SourceDataError(
+            f"{path.name} has tracks shaped {points.shape}, expected (frames, tracks, {len(nodes)}, 3)"
+        )
+    return points
+
+
+def software_of(*, provenance: dict[str, Any], defaults: dict[str, Any]) -> dict[str, str]:
+    """Software, version and scorer of a 2D file, from its own provenance where it has one."""
+    version = provenance.get("sleap_version") or provenance.get("sleap_nn_version")
+    version = version or defaults.get("source_software_version")
+    models = [Path(model) for model in provenance.get("model_paths") or []]
+    # SLEAP 1.x names each model's training_config.json. sleap-nn names the model folder.
+    names = [model.parent.name if model.name.endswith(".json") else model.name for model in models]
+    fields = {"source_software": defaults["source_software"], "scorer": " and ".join(names) or defaults["scorer"]}
+    if version:
+        fields["source_software_version"] = str(version)
+    return fields
+
+
+def analysis_provenance(path: Path, /) -> dict[str, Any]:
+    with h5py.File(path, "r") as file:
+        text = _plain(file["provenance"][()]) if "provenance" in file else ""
+    try:
+        provenance = json.loads(text) if text else {}
+    except json.JSONDecodeError:
+        provenance = {}
+    return provenance if isinstance(provenance, dict) else {}
+
+
+def write_nwbfile(*, nwbfile: pynwb.NWBFile, path: Path) -> None:
+    """Write beside the final name and move into place, so a failed write leaves no partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    try:
+        with h5py.File(partial, "w", meta_block_size=META_BLOCK_BYTES) as file:
+            with pynwb.NWBHDF5IO(file=file, mode="w") as io:
+                # Not exhausting each iterator as it is met leaves every DeferredArray to the end.
+                io.write(nwbfile, exhaust_dci=False)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def camera_view(
+    *,
+    name: str,
+    track: Track2D,
+    nodes: list[str],
+    rate: float,
+    description: str,
+    series_description: str,
+    confidence_definition: str,
+    camera: tuple[ndx_pose.CalibratedCamera, pynwb.image.ImageSeries],
+    skeleton: ndx_pose.Skeleton,
+    software: dict[str, str],
+) -> ndx_pose.PoseEstimation:
+    """One track's 2D pose in one camera, linked to the camera and its video."""
+    device, video = camera
+    view = ndx_pose.PoseEstimation(
+        name=name,
+        description=description,
+        pose_estimation_series=node_series(
+            nodes=nodes,
+            points=track.points,
+            unit="pixels",
+            reference_frame=PIXEL_FRAME,
+            rate=rate,
+            description=series_description,
+            confidence=track.confidence,
+            confidence_definition=confidence_definition,
+            first_frame=track.first_frame,
+        ),
+        device=device,
+        source_video=video,
+        skeleton=skeleton,
+        **software,
+    )
+    return view
+
+
+def add_loose_tracks(
+    *,
+    behavior: pynwb.ProcessingModule,
+    tracks: list[Track2D | None],
+    label: str,
+    nodes: list[str],
+    rate: float,
+    why: str,
+    confidence_definition: str,
+    score_columns: str,
+    camera: tuple[ndx_pose.CalibratedCamera, pynwb.image.ImageSeries],
+    skeleton: ndx_pose.Skeleton,
+    software: dict[str, str],
+) -> None:
+    """Add a camera's tracks that are not assigned to an animal, each as its own PoseEstimation.
+
+    Each sits beside the animals' containers and spans its first to its last frame. A track with nothing
+    in it, given as None, has nothing to write."""
+    for index, track in enumerate(tracks):
+        if track is None:
+            continue
+        frames = f"frames {track.first_frame} to {track.first_frame + track.points.shape[0] - 1} of the video"
+        behavior.add(
+            camera_view(
+                name=f"PoseEstimation_{label}_track{index}",
+                track=track,
+                nodes=nodes,
+                rate=rate,
+                description=(
+                    f"2D track {index} of camera {label}, over {frames}. {why} Its series start at the track's "
+                    f"first frame and are NaN where the track has no point."
+                ),
+                series_description=f"{{node}} of 2D track {index} of camera {label}, in pixels.",
+                confidence_definition=confidence_definition,
+                camera=camera,
+                skeleton=skeleton,
+                software=software,
+            )
+        )
+        behavior.add(
+            score_series(
+                name=f"TrackScores_track{index}_{label}",
+                scores=track.scores,
+                rate=rate,
+                description=f"Per-frame scores of 2D track {index} of camera {label}, over {frames}. {score_columns}",
+                first_frame=track.first_frame,
+            )
+        )
+
+
+def assigned_views(*, assigned: int, cameras: int) -> str:
+    """How many cameras' 2D pose an animal's container holds, as a sentence for its description."""
+    sentence = f"This container also holds the animal's 2D pose in {assigned} of the session's {cameras} cameras."
+    if assigned < cameras:
+        sentence += " A camera whose 2D tracks are not assigned to an animal has them beside this container."
+    return sentence
+
+
+def add_camera_tracks(
+    *,
+    behavior: pynwb.ProcessingModule,
+    views: list[list[ndx_pose.PoseEstimation]],
+    scores: list[pynwb.TimeSeries],
+    analysis: Path,
+    camera: str,
+    video: CameraVideo,
+    who: list[str],
+    names: list[str],
+    kind: str,
+    note: str,
+    nodes: list[str],
+    rate: float,
+    device: tuple[ndx_pose.CalibratedCamera, pynwb.image.ImageSeries],
+    skeleton: ndx_pose.Skeleton,
+    software: dict[str, str],
+    outcome: SessionOutcome,
+) -> None:
+    """Sort the 2D tracks of one camera's analysis file into the animals' containers.
+
+    Track t is animal t only when the file has one track per animal. Otherwise none of its tracks is
+    assigned, and each goes beside the animals' containers."""
+    label = recording_label(camera)
+    tracks = read_analysis_tracks(path=analysis, nodes=nodes)
+    frames = tracks[0].points.shape[0] if tracks else 0
+    if frames != video.frame_count:
+        outcome.warnings.append(f"Camera {camera}: the 2D pose has {frames} frames, the video {video.frame_count}")
+    if len(tracks) != len(who):
+        outcome.warnings.append(
+            f"Camera {camera}: {len(tracks)} 2D tracks for {plural(count=len(who), noun='animal')}, so none is "
+            f"assigned to an animal"
+        )
+        add_loose_tracks(
+            behavior=behavior,
+            tracks=[trim_to_occupied(track) for track in tracks],
+            label=label,
+            nodes=nodes,
+            rate=rate,
+            why=(
+                f"The camera's file holds {len(tracks)} tracks for {plural(count=len(who), noun='animal')}, so "
+                f"its tracks are not assigned to an animal and sit beside the animals' containers."
+            ),
+            confidence_definition=SLEAP_CONFIDENCE,
+            score_columns=ANALYSIS_SCORE_COLUMNS,
+            camera=device,
+            skeleton=skeleton,
+            software=software,
+        )
+        return
+    for index, track in enumerate(tracks):
+        views[index].append(
+            camera_view(
+                name=f"PoseEstimation_{label}",
+                track=track,
+                nodes=nodes,
+                rate=rate,
+                description=(
+                    f"{kind} of {who[index]} in the video of camera {label}, aligned to the video by frame "
+                    f"index. {note.format(track=index)}"
+                ),
+                series_description=f"{{node}} of {who[index]} in the video of camera {label}, in pixels.",
+                confidence_definition=SLEAP_CONFIDENCE,
+                camera=device,
+                skeleton=skeleton,
+                software=software,
+            )
+        )
+        scores.append(
+            score_series(
+                name=f"TrackScores_{names[index]}_{label}",
+                scores=track.scores,
+                rate=rate,
+                description=(
+                    f"Per-frame scores of {who[index]} in camera {label}, 2D track {index} of the camera's file. "
+                    f"{ANALYSIS_SCORE_COLUMNS}"
+                ),
+            )
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -543,6 +1246,161 @@ def read_dyad_roster(path: Path, /) -> dict[str, Any]:
     return roster
 
 
+SEX_WORDS = {"M": "male", "F": "female"}
+
+
+def age_span(ages: list[str], /) -> str | None:
+    """The ``youngest/oldest`` span of ISO 8601 ages in days, or the one age when they agree."""
+    if not ages or not all(ages):
+        return None
+    days = sorted(int(age[1:-1]) for age in ages)
+    span = f"P{days[0]}D" if days[0] == days[-1] else f"P{days[0]}D/P{days[-1]}D"
+    return span
+
+
+def dyad_subject(*, ctx: Context, subject: str, outcome: SessionOutcome) -> pynwb.file.Subject:
+    """The pair as one NWB subject, with each animal's facts in its description."""
+    row, participant, sex = outcome.session_row, outcome.participant_row, ctx.dataset["nwb"]["subject_sex"]
+    profiles = []
+    for word in SEX_WORDS.values():
+        facts = [
+            ctx.dataset["strain"],
+            participant[f"{word}_genotype"],
+            participant[f"{word}_manipulation"] and f"manipulation: {participant[f'{word}_manipulation']}",
+            participant[f"{word}_date_of_birth"] and f"born {participant[f'{word}_date_of_birth']}",
+            row[f"{word}_age"] and f"aged {row[f'{word}_age']} at this session",
+        ]
+        profiles.append(
+            f"{word.capitalize()} {participant[f'{word}_id']}: {', '.join(fact for fact in facts if fact)}."
+        )
+    age = age_span([row[f"{word}_age"] for word in SEX_WORDS.values()])
+    if age is None:
+        outcome.warnings.append("No age for the NWB subject, since a date of birth is missing")
+    nwb_subject = pynwb.file.Subject(
+        subject_id=subject,
+        species=ctx.settings["species"],
+        sex=sex,
+        strain=ctx.dataset["strain"],
+        description=(
+            f"A pair of mice recorded together. The subject is the pair, so sex is {sex} (unknown) and age "
+            f"spans both animals. {' '.join(profiles)} The pose of each animal is in the "
+            f"MultiCameraPoseEstimation container named after its ID."
+        ),
+        **({} if age is None else {"age": age}),
+    )
+    return nwb_subject
+
+
+def write_dyad_nwb(
+    *,
+    ctx: Context,
+    subject: str,
+    session: str,
+    acq_time: str,
+    roster: dict[str, Any],
+    animals: list[str],
+    pose3d: Path,
+    analyses: dict[str, Path],
+    videos: dict[str, CameraVideo],
+    calibrations: dict[str, dict[str, Any]],
+    outcome: SessionOutcome,
+) -> None:
+    """One MouseDyad-10M session: each animal's 3D pose with its 2D pose in every camera."""
+    metadata, nodes, row = ctx.dataset["nwb"], skeleton_nodes(ctx), outcome.session_row
+    rate, code = roster["frame_rate"], roster["experimental_code"]
+    if rate is None:
+        raise SourceDataError(f"{pose3d.name} has no recording_frame_rate, the clock of the NWB series")
+    who = [
+        f"the {SEX_WORDS[sex]} mouse {animal}" for sex, animal in zip(ctx.dataset["track_sexes"], animals, strict=True)
+    ]
+    notes = [
+        code
+        and f"experimental_code: {code}. It is the lab's code for the session, whose meaning is not documented (Q9).",
+        row["notes"] and f"Known issue: {row['notes']}",
+    ]
+    nwbfile = new_nwbfile(
+        ctx=ctx,
+        session=session,
+        acq_time=acq_time,
+        session_description=(
+            f"Male {row['male_id']} and female {row['female_id']} interacting freely, filmed by "
+            f"{plural(count=len(videos), noun='synchronized camera')} at {rate:.7g} Hz."
+            + (f" The lab's code for the session is {code}." if code else "")
+        ),
+        notes=[note for note in notes if note],
+        subject=dyad_subject(ctx=ctx, subject=subject, outcome=outcome),
+    )
+    cameras = add_cameras(
+        nwbfile=nwbfile,
+        ctx=ctx,
+        subject=subject,
+        session=session,
+        videos=videos,
+        calibrations=calibrations,
+        rate=rate,
+        serial_numbers=True,
+    )
+    behavior = nwbfile.create_processing_module(
+        name="behavior",
+        description=(
+            "Pose of each animal. A MultiCameraPoseEstimation per animal holds its 3D pose and, per camera, "
+            "its 2D pose. TrackScores series hold SLEAP's per-frame scores of each 2D track."
+        ),
+    )
+    skeleton = add_skeleton(behavior=behavior, ctx=ctx)
+
+    views: list[list[ndx_pose.PoseEstimation]] = [[] for _ in animals]
+    scores: list[pynwb.TimeSeries] = []
+    for camera, analysis in analyses.items():
+        add_camera_tracks(
+            behavior=behavior,
+            views=views,
+            scores=scores,
+            analysis=analysis,
+            camera=camera,
+            video=videos[camera],
+            who=who,
+            names=animals,
+            kind="2D pose",
+            note=metadata["pose_2d"]["description"],
+            nodes=nodes,
+            rate=rate,
+            device=cameras[camera],
+            skeleton=skeleton,
+            software=software_of(provenance=analysis_provenance(analysis), defaults=metadata["pose_2d"]),
+            outcome=outcome,
+        )
+
+    points3d = read_points3d(path=pose3d, nodes=nodes)
+    for index, animal in enumerate(animals):
+        behavior.add(
+            ndx_pose.MultiCameraPoseEstimation(
+                name=f"MultiCameraPoseEstimation_{animal}",
+                description=(
+                    f"3D pose of {who[index]}, track {roster['track_names'][index]} of the lab's 3D file. "
+                    f"{metadata['pose_3d']['description']} The 3D is aligned to the videos by frame index and "
+                    f"has {points3d.shape[0]} frames. It can be a few frames shorter than a camera's 2D, since "
+                    f"the lab trimmed it to the shortest camera. "
+                    f"{assigned_views(assigned=len(views[index]), cameras=len(videos))}"
+                ),
+                pose_estimation_series=node_series(
+                    nodes=nodes,
+                    points=points3d[:, index],
+                    unit=metadata["pose_3d"]["unit"],
+                    reference_frame=metadata["pose_3d"]["reference_frame"],
+                    rate=rate,
+                    description=f"{{node}} of {who[index]} in 3D, in the arena frame.",
+                ),
+                pose_estimations=views[index],
+                skeleton=skeleton,
+                source_software=metadata["pose_3d"]["source_software"],
+            )
+        )
+    for series in scores:
+        behavior.add(series)
+    write_nwbfile(nwbfile=nwbfile, path=nwb_path(ctx=ctx, subject=subject, session=session))
+
+
 def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
     outcome = SessionOutcome(session_id=session_dir.name, status="converted")
     session = dyad_session_label(session_dir.name)
@@ -578,50 +1436,39 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
     if not cameras:
         raise SourceDataError("No camera folders")
 
-    videos: dict[str, str] = {}
+    videos: dict[str, CameraVideo] = {}
+    calibrations: dict[str, dict[str, Any]] = {}
+    analyses: dict[str, Path] = {}
     timestamps = set()
     for camera in cameras:
         camera_dir = session_dir / camera
         video = only_match(directory=camera_dir, pattern="*.mp4", what="video")
         timestamp = video.stem.split("-")[-1]
         timestamps.add(timestamp)
-        extra = {
-            "DeviceSerialNumber": camera,
-            "SourceTimestamp": timestamp,
-            "CameraCalibration": camera_calibration_block(calibration_path=calibration, camera=camera, ctx=ctx),
-        }
+        block = camera_calibration_block(calibration_path=calibration, camera=camera, ctx=ctx)
+        calibrations[camera] = block["Parameters"]
+        extra = {"DeviceSerialNumber": camera, "SourceTimestamp": timestamp, "CameraCalibration": block}
         videos[camera] = emit_video(
             ctx=ctx, source=video, subject=subject, session=session, camera=camera, extra=extra, outcome=outcome
         )
         handled.add(video)
 
-        tracks = [
-            path
-            for path in (
-                optional_match(directory=camera_dir, pattern="*.slp"),
-                optional_match(directory=camera_dir, pattern="*.analysis.h5"),
-            )
-            if path is not None
-        ]
-        if not tracks:
+        # The .slp holds the same predictions as the analysis file SLEAP exported from it, which is read.
+        labels = optional_match(directory=camera_dir, pattern="*.slp")
+        analysis = optional_match(directory=camera_dir, pattern="*.analysis.h5")
+        handled.update(path for path in (labels, analysis) if path is not None)
+        if analysis is not None:
+            analyses[camera] = analysis
+        elif labels is not None:
+            raise SourceDataError(f"Camera {camera} has a .slp without the .analysis.h5 the NWB is written from")
+        else:
             outcome.warnings.append(f"Camera {camera} has no 2D pose files")
-            continue
-        handled.update(tracks)
-        emit_derivative(
-            ctx=ctx,
-            subject=subject,
-            session=session,
-            entities=f"_recording-{recording_label(camera)}_desc-predictions",
-            suffix="pose",
-            sources=tracks,
-        )
 
     if len(timestamps) != 1:
         raise SourceDataError(f"Cameras disagree on the recording timestamp: {sorted(timestamps)}")
     acq_time = iso_from_label(timestamps.pop())
     all_videos = [videos[camera] for camera in cameras]
 
-    emit_derivative(ctx=ctx, subject=subject, session=session, entities="_desc-arena", suffix="pose", sources=[pose3d])
     emit_derivative(ctx=ctx, subject=subject, session=session, entities="", suffix="calibration", sources=[calibration])
     handled.add(calibration)
     for label, path in (("board", board), ("detections", detections)):
@@ -671,6 +1518,20 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         "male_date_of_birth": male.get("date_of_birth", ""),
         "female_date_of_birth": female.get("date_of_birth", ""),
     }
+    with NWB_LOCK:
+        write_dyad_nwb(
+            ctx=ctx,
+            subject=subject,
+            session=session,
+            acq_time=acq_time,
+            roster=roster,
+            animals=animals,
+            pose3d=pose3d,
+            analyses=analyses,
+            videos=videos,
+            calibrations=calibrations,
+            outcome=outcome,
+        )
     report_leftovers(session_dir=session_dir, handled=handled, outcome=outcome, ctx=ctx)
     write_scans(ctx=ctx, subject=subject, session=session, videos=all_videos, acq_time=acq_time)
     return outcome
@@ -722,23 +1583,18 @@ def strain_fields(groups: list[dict[str, Any]], /) -> dict[str, str]:
     return fields
 
 
-# (glob inside a camera folder, derivative dataset, desc label, description)
-# (source file patterns, desc label) of what a camera folder may hold.
-SLAP_CAMERA_PRODUCTS = [
-    (["*.predictions.proofread.slp", "*.predictions.proofread.slp.analysis.h5"], "proofread"),
-    (["*.mp4.predictions.slp"], "predictions"),
-    (["*.reprojections.slp", "*.reprojections.slp.h5"], "reprojections"),
-]
+# What a camera folder may hold, by the kind the NWB writer knows it as. A .slp that has an analysis
+# file beside it holds the same points and scores, and is not read.
+SLAP_CAMERA_PRODUCTS = {
+    "proofread": {"read": "*.predictions.proofread.slp.analysis.h5", "same": "*.predictions.proofread.slp"},
+    "predictions": {"read": "*.mp4.predictions.slp"},
+    "reprojections": {"read": "*.reprojections.slp.h5", "same": "*.reprojections.slp"},
+}
 
-# (file name, desc label, suffix) of what a session folder may hold.
-SLAP_SESSION_PRODUCTS = [
-    ("points3d.h5", "camera", "pose"),
-    ("aligned_points3d.h5", "arena", "pose"),
-    ("aligned_cage_points3d.h5", "arenalandmarks", "pose"),
-    ("reprojections.h5", "reprojections", "pose"),
-    ("calibration.toml", "", "calibration"),
-    ("alignment.toml", "arena", "calibration"),
-]
+# What a session folder may hold. The pose files go into the NWB. The two TOML files are also copied,
+# under the desc label given.
+SLAP_SESSION_POSE = ["points3d.h5", "aligned_points3d.h5", "aligned_cage_points3d.h5", "reprojections.h5"]
+SLAP_SESSION_CALIBRATION = {"calibration.toml": "", "alignment.toml": "arena"}
 
 
 def slap_cohort_label(counts: dict[str, int], /) -> str:
@@ -766,6 +1622,376 @@ def read_slap_counts(*, session_id: str, ctx: Context) -> dict[str, int]:
     return counts
 
 
+REPROJECTION_CONFIDENCE = (
+    "The point score stored in the lab's reprojection file of this camera, as stored. The deposit does not "
+    "say how it is computed (Q17). In the files checked it is 0.5 where the camera has no proofread 2D "
+    "point to compare with, which is everywhere for side and sideL, and otherwise falls from 1 toward 0 as "
+    "the reprojection moves away from the proofread 2D point. It is 0 where that file leaves the point out."
+)
+SIDE_CONFIDENCE = (
+    "The side-camera model's score of each predicted point, stored as sleap-nn wrote it, without rescaling. "
+    "It can exceed 1. It is NaN where the track has no point."
+)
+SIDE_SCORE_COLUMNS = (
+    "Columns: 0 is the model's instance score and 1 is the tracker's tracking score, both as stored in the "
+    "predictions file. Both are NaN in a frame where the track has no instance."
+)
+SIDE_WHY = (
+    "It comes from a separate bottom-up model for the side cameras, is not proofread, and is not used by "
+    "the 3D pose. A track here is a fragment the tracker followed, not an animal, so it sits beside the "
+    "animals' containers and its number means nothing in another camera."
+)
+
+
+def slap_subject(*, ctx: Context, subject: str, counts: dict[str, int], outcome: SessionOutcome) -> pynwb.file.Subject:
+    """The cohort as one NWB subject, with its coat-color groups in the description."""
+    sex, age = ctx.dataset["nwb"]["subject_sex"], outcome.session_row["age_range"]
+    groups = []
+    for column in SLAP_COAT_COLUMNS:
+        if counts[column]:
+            color = column.removesuffix("_mice")
+            group = ctx.dataset["coat_groups"][color]
+            facts = [" or ".join(group["strain"]), group["genotype"], f"aged {'/'.join(group['age_range'])}"]
+            groups.append(f"{count_mice(count=counts[column], kind=color)} ({', '.join(facts)})")
+    nwb_subject = pynwb.file.Subject(
+        subject_id=subject,
+        species=ctx.settings["species"],
+        sex=sex,
+        strain=outcome.participant_row["strain"],
+        description=(
+            f"The mice of the session: {', '.join(groups)}. The subject is this cohort, so sex is {sex} (other) "
+            f"and age spans its animals, as a range in weeks from estimated dates of birth. One mouse of the "
+            f"collection was female and the rest male, and the sessions she is in are not recorded (Q14). The "
+            f"lab gave the mice no IDs, so the pose tracks are numbered and not matched to a coat color."
+        ),
+        **({"age": age} if age else {}),
+    )
+    return nwb_subject
+
+
+def alignment_matches(*, alignment: Path, camera_points: numpy.ndarray, arena_points: numpy.ndarray) -> bool:
+    """Whether the arena points are R (p - t) of the camera-frame points, R and t being the alignment file's."""
+    transform = tomllib.loads(alignment.read_text())
+    try:
+        rotation = numpy.array(transform["rotation"], dtype=numpy.float64)
+        translation = numpy.array(transform["translation"], dtype=numpy.float64)
+    except (KeyError, ValueError):
+        return False
+    if rotation.shape != (3, 3) or translation.shape != (3,) or camera_points.shape != arena_points.shape:
+        return False
+    moved = (camera_points - translation) @ rotation.T
+    matches = bool(numpy.allclose(moved, arena_points, rtol=0.0, atol=1e-6, equal_nan=True))
+    return matches
+
+
+def add_reprojections(
+    *,
+    views: list[list[ndx_pose.PoseEstimation]],
+    scores: list[pynwb.TimeSeries],
+    source: Path,
+    own_files: dict[str, Path],
+    who: list[str],
+    nodes: list[str],
+    rate: float,
+    cameras: dict[str, tuple[ndx_pose.CalibratedCamera, pynwb.image.ImageSeries]],
+    skeleton: ndx_pose.Skeleton,
+    software: str,
+    outcome: SessionOutcome,
+) -> None:
+    """Each animal's 3D pose reprojected into every camera, from ``reprojections.h5``.
+
+    Each camera also has a reprojection file of its own. It repeats these points to within rounding,
+    leaves a few of them out, and scores each one. Its scores are kept, and its points are compared."""
+    with h5py.File(source, "r") as file:
+        reprojected = {name: file[name][()] for name in file if isinstance(file[name], h5py.Dataset)}
+    expected = (len(who), len(nodes), 2)
+    for camera, points in sorted(reprojected.items()):
+        if camera not in cameras:
+            raise SourceDataError(f"{source.name} holds camera {camera!r}, which has no video")
+        if points.ndim != 4 or points.shape[1:] != expected:
+            raise SourceDataError(f"{source.name} holds {camera} shaped {points.shape}, expected (frames, {expected})")
+        label, (device, video) = recording_label(camera), cameras[camera]
+        scored = read_analysis_tracks(path=own_files[camera], nodes=nodes) if camera in own_files else None
+        if scored is None:
+            outcome.warnings.append(f"Camera {camera} has no reprojection file of its own, so no reprojection scores")
+        elif (len(scored), scored[0].points.shape[0]) != (len(who), points.shape[0]):
+            raise SourceDataError(
+                f"{own_files[camera].name} holds {len(scored)} tracks of {scored[0].points.shape[0]} frames, "
+                f"{source.name} holds {len(who)} of {points.shape[0]}"
+            )
+        for index, animal in enumerate(who):
+            confidence = {}
+            if scored is not None:
+                difference = numpy.abs(scored[index].points - points[:, index])
+                worst = 0.0 if numpy.isnan(difference).all() else float(numpy.nanmax(difference))
+                if worst > REPROJECTION_TOLERANCE:
+                    outcome.warnings.append(
+                        f"Camera {camera}, track {index}: its reprojection file differs from {source.name} by "
+                        f"up to {worst:g} pixels. The NWB holds the points of {source.name}"
+                    )
+                confidence = {"confidence": scored[index].confidence, "confidence_definition": REPROJECTION_CONFIDENCE}
+                scores.append(
+                    score_series(
+                        name=f"TrackScores_track{index}_{label}_reprojection",
+                        scores=scored[index].scores,
+                        rate=rate,
+                        description=(
+                            f"Per-frame scores of the reprojection of {animal} into camera {label}, as stored in "
+                            f"the lab's reprojection file of this camera. The deposit does not say how the scores "
+                            f"are computed (Q17). Columns: 0 is the instance score, 1 is the tracking score, and "
+                            f"2 is the track occupancy, which is 1 in a frame where the file has an instance of "
+                            f"the track."
+                        ),
+                    )
+                )
+            views[index].append(
+                ndx_pose.PoseEstimation(
+                    name=f"PoseEstimation_{label}_reprojection",
+                    description=(
+                        f"The 3D pose of {animal} reprojected into the video of camera {label}, from the lab's "
+                        f"{source.name}. A point can fall outside the image."
+                        + (
+                            " The lab's reprojection file of this camera repeats these points to within rounding, "
+                            "leaves a few of them out, and gives each a score, kept here as the confidence."
+                            if scored is not None
+                            else ""
+                        )
+                    ),
+                    pose_estimation_series=node_series(
+                        nodes=nodes,
+                        points=points[:, index],
+                        unit="pixels",
+                        reference_frame=PIXEL_FRAME,
+                        rate=rate,
+                        description=f"{{node}} of {animal} reprojected into camera {label}, in pixels.",
+                        **confidence,
+                    ),
+                    device=device,
+                    source_video=video,
+                    skeleton=skeleton,
+                    source_software=software,
+                )
+            )
+
+
+def arena_landmarks(path: Path, /) -> hdmf.common.DynamicTable:
+    with h5py.File(path, "r") as file:
+        landmarks = file["tracks"][()]
+    if landmarks.ndim != 4 or landmarks.shape[:2] != (1, 1) or landmarks.shape[3] != 3:
+        raise SourceDataError(f"{path.name} has tracks shaped {landmarks.shape}, expected (1, 1, landmarks, 3)")
+    table = hdmf.common.DynamicTable(
+        name="ArenaLandmarks",
+        description=(
+            f"The {landmarks.shape[2]} arena landmarks of the lab's {path.name}, in the arena frame of the 3D "
+            f"pose, in millimetres. The lab names no landmark, so the rows are numbered in the file's order."
+        ),
+        columns=[
+            hdmf.common.VectorData(
+                name=name,
+                description=f"{name} of the landmark in the arena frame, in millimetres.",
+                data=landmarks[0, 0, :, axis],
+            )
+            for axis, name in enumerate("xyz")
+        ],
+    )
+    return table
+
+
+def write_slap_nwb(
+    *,
+    ctx: Context,
+    subject: str,
+    session: str,
+    acq_time: str,
+    counts: dict[str, int],
+    products: dict[str, Path],
+    proofread: dict[str, Path],
+    predictions: dict[str, Path],
+    reprojections: dict[str, Path],
+    videos: dict[str, CameraVideo],
+    calibrations: dict[str, dict[str, Any]],
+    outcome: SessionOutcome,
+) -> None:
+    """One SLAP-2M session: each animal's 3D pose with its proofread 2D and reprojections, and the side tracks."""
+    metadata, nodes, row = ctx.dataset["nwb"], skeleton_nodes(ctx), outcome.session_row
+    rates = {video.frame_rate for video in videos.values()}
+    if len(rates) != 1 or None in rates:
+        raise SourceDataError(f"The cameras do not share one frame rate, the clock of the NWB series: {rates}")
+    rate, animal_count = rates.pop(), sum(counts.values())
+    ratings = [
+        f"{name} {row[column]}"
+        for name, column in (
+            ("obstacle rating", "obstacle_rating"),
+            ("difficulty", "difficulty"),
+            ("bedding", "bedding"),
+        )
+        if row.get(column)
+    ]
+    nwbfile = new_nwbfile(
+        ctx=ctx,
+        session=session,
+        acq_time=acq_time,
+        session_description=(
+            f"{count_mice(count=animal_count).capitalize()} in the arena, filmed by "
+            f"{plural(count=len(videos), noun='synchronized camera')} at {rate:.7g} Hz."
+            + (f" From the lab's master sheet: {', '.join(ratings)}." if ratings else "")
+        ),
+        notes=[f"Known issue: {row['notes']}"] if row["notes"] else [],
+        subject=slap_subject(ctx=ctx, subject=subject, counts=counts, outcome=outcome),
+    )
+    cameras = add_cameras(
+        nwbfile=nwbfile,
+        ctx=ctx,
+        subject=subject,
+        session=session,
+        videos=videos,
+        calibrations=calibrations,
+        rate=rate,
+        serial_numbers=False,
+    )
+    behavior = nwbfile.create_processing_module(
+        name="behavior",
+        description=(
+            "Pose of each animal and the tracks of the side cameras. A MultiCameraPoseEstimation per animal "
+            "holds its 3D pose in the arena frame and, per camera, its proofread 2D pose and the reprojection "
+            "of its 3D pose. A second one per animal holds its 3D pose in the calibration frame. PoseEstimation "
+            "containers hold the side-camera tracks. TrackScores series hold the per-frame scores of each track."
+        ),
+    )
+    skeleton = add_skeleton(behavior=behavior, ctx=ctx)
+
+    arena = (
+        read_points3d(path=products["aligned_points3d.h5"], nodes=nodes) if "aligned_points3d.h5" in products else None
+    )
+    calibration_frame = read_points3d(path=products["points3d.h5"], nodes=nodes) if "points3d.h5" in products else None
+    track_counts = {points.shape[1] for points in (arena, calibration_frame) if points is not None}
+    if len(track_counts) > 1:
+        raise SourceDataError(f"The 3D files disagree on the number of tracks: {sorted(track_counts)}")
+    tracks = track_counts.pop() if track_counts else animal_count
+    if tracks != animal_count:
+        outcome.warnings.append(f"The 3D pose has {tracks} tracks, the lab's tables count {animal_count} animals")
+    who = [f"the mouse of 3D track {index}" for index in range(tracks)]
+    source_software = metadata["pose_3d"]["source_software"]
+
+    views: list[list[ndx_pose.PoseEstimation]] = [[] for _ in who]
+    scores: list[pynwb.TimeSeries] = []
+    for camera, analysis in proofread.items():
+        add_camera_tracks(
+            behavior=behavior,
+            views=views,
+            scores=scores,
+            analysis=analysis,
+            camera=camera,
+            video=videos[camera],
+            who=who,
+            names=[f"track{index}" for index in range(tracks)],
+            kind="Proofread 2D pose",
+            note=metadata["pose_2d"]["description"],
+            nodes=nodes,
+            rate=rate,
+            device=cameras[camera],
+            skeleton=skeleton,
+            software=software_of(provenance={}, defaults=metadata["pose_2d"]),
+            outcome=outcome,
+        )
+    proofread_counts = [len(animal_views) for animal_views in views]
+    if "reprojections.h5" in products:
+        add_reprojections(
+            views=views,
+            scores=scores,
+            source=products["reprojections.h5"],
+            own_files=reprojections,
+            who=who,
+            nodes=nodes,
+            rate=rate,
+            cameras=cameras,
+            skeleton=skeleton,
+            software=source_software,
+            outcome=outcome,
+        )
+
+    aligned_name = f"{session_stem(subject=subject, session=session)}_desc-arena_calibration.toml"
+    reference_frame = metadata["pose_3d"]["reference_frame"].format(alignment_file=aligned_name)
+    if "alignment.toml" in products and arena is not None and calibration_frame is not None:
+        if alignment_matches(alignment=products["alignment.toml"], camera_points=calibration_frame, arena_points=arena):
+            reference_frame += (
+                " A point p of the calibration frame is R (p - t) in the arena frame, R being the rotation and t "
+                "the translation of that file."
+            )
+        else:
+            outcome.warnings.append("aligned_points3d.h5 is not points3d.h5 under the transform of alignment.toml")
+    for index, animal in enumerate(who):
+        behavior.add(
+            ndx_pose.MultiCameraPoseEstimation(
+                name=f"MultiCameraPoseEstimation_track{index}",
+                description=(
+                    f"3D pose of {animal} in the arena frame. {metadata['pose_3d']['description']} The 3D is "
+                    f"aligned to the videos by frame index. "
+                    f"{assigned_views(assigned=proofread_counts[index], cameras=len(videos))} The side "
+                    f"cameras have no proofread 2D. This container also holds the reprojection of the 3D pose "
+                    f"into each camera, as PoseEstimation_<camera>_reprojection."
+                ),
+                pose_estimation_series=(
+                    []
+                    if arena is None
+                    else node_series(
+                        nodes=nodes,
+                        points=arena[:, index],
+                        unit=metadata["pose_3d"]["unit"],
+                        reference_frame=reference_frame,
+                        rate=rate,
+                        description=f"{{node}} of {animal} in 3D, in the arena frame.",
+                    )
+                ),
+                pose_estimations=views[index],
+                skeleton=skeleton,
+                source_software=source_software,
+            )
+        )
+        if calibration_frame is not None:
+            behavior.add(
+                ndx_pose.MultiCameraPoseEstimation(
+                    name=f"MultiCameraPoseEstimation_track{index}_calibrationframe",
+                    description=(
+                        f"3D pose of {animal} in the calibration frame, the frame of the camera extrinsics of "
+                        f"this file, from the lab's points3d.h5. MultiCameraPoseEstimation_track{index} holds the "
+                        f"same pose in the arena frame, with the 2D pose of each camera."
+                    ),
+                    pose_estimation_series=node_series(
+                        nodes=nodes,
+                        points=calibration_frame[:, index],
+                        unit=metadata["pose_3d"]["unit"],
+                        reference_frame=metadata["pose_3d"]["calibration_reference_frame"],
+                        rate=rate,
+                        description=f"{{node}} of {animal} in 3D, in the calibration frame.",
+                    ),
+                    skeleton=skeleton,
+                    source_software=source_software,
+                )
+            )
+    for series in scores:
+        behavior.add(series)
+
+    for camera, path in predictions.items():
+        side_tracks, provenance = read_slp_tracks(path=path, nodes=nodes)
+        add_loose_tracks(
+            behavior=behavior,
+            tracks=side_tracks,
+            label=recording_label(camera),
+            nodes=nodes,
+            rate=rate,
+            why=SIDE_WHY,
+            confidence_definition=SIDE_CONFIDENCE,
+            score_columns=SIDE_SCORE_COLUMNS,
+            camera=cameras[camera],
+            skeleton=skeleton,
+            software=software_of(provenance=provenance, defaults=metadata["pose_2d_side"]),
+        )
+    if "aligned_cage_points3d.h5" in products:
+        behavior.add(arena_landmarks(products["aligned_cage_points3d.h5"]))
+    write_nwbfile(nwbfile=nwbfile, path=nwb_path(ctx=ctx, subject=subject, session=session))
+
+
 def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
     session = slap_session_label(session_dir.name)
     counts = read_slap_counts(session_id=session_dir.name, ctx=ctx)
@@ -781,49 +2007,48 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         raise SourceDataError("No camera folders")
 
     handled: set[Path] = set()
-    videos: dict[str, str] = {}
+    videos: dict[str, CameraVideo] = {}
+    calibrations: dict[str, dict[str, Any]] = {}
+    camera_files: dict[str, dict[str, Path]] = {kind: {} for kind in SLAP_CAMERA_PRODUCTS}
     for camera in cameras:
         camera_dir = session_dir / camera
         video = only_match(directory=camera_dir, pattern="*_h264_CRF20_denoised.mp4", what="video")
         match = re.match(rf"{re.escape(camera)}-(\d{{14}})-", video.name)
         timestamp = slap_session_label(match.group(1)) if match else None
-        extra = {
-            "DevicePosition": camera,
-            "SourceTimestamp": timestamp,
-            "CameraCalibration": camera_calibration_block(calibration_path=calibration, camera=camera, ctx=ctx),
-        }
+        block = camera_calibration_block(calibration_path=calibration, camera=camera, ctx=ctx)
+        calibrations[camera] = block["Parameters"]
+        extra = {"DevicePosition": camera, "SourceTimestamp": timestamp, "CameraCalibration": block}
         videos[camera] = emit_video(
             ctx=ctx, source=video, subject=subject, session=session, camera=camera, extra=extra, outcome=outcome
         )
         handled.add(video)
 
-        for patterns, label in SLAP_CAMERA_PRODUCTS:
-            sources = [
-                path
-                for pattern in patterns
-                if (path := optional_match(directory=camera_dir, pattern=pattern)) is not None
-            ]
-            if not sources:
-                continue
-            handled.update(sources)
-            emit_derivative(
-                ctx=ctx,
-                subject=subject,
-                session=session,
-                entities=f"_recording-{recording_label(camera)}_desc-{label}",
-                suffix="pose",
-                sources=sources,
-            )
+        for kind, patterns in SLAP_CAMERA_PRODUCTS.items():
+            read = optional_match(directory=camera_dir, pattern=patterns["read"])
+            same = optional_match(directory=camera_dir, pattern=patterns["same"]) if "same" in patterns else None
+            handled.update(path for path in (read, same) if path is not None)
+            if read is not None:
+                camera_files[kind][camera] = read
+            elif same is not None:
+                raise SourceDataError(
+                    f"Camera {camera} has {same.name} without the analysis file the NWB is written from"
+                )
 
     all_videos = [videos[camera] for camera in cameras]
-    for name, label, suffix in SLAP_SESSION_PRODUCTS:
+    products: dict[str, Path] = {}
+    for name in [*SLAP_SESSION_POSE, *SLAP_SESSION_CALIBRATION]:
         source = session_dir / name
         if not source.is_file():
             outcome.warnings.append(f"No {name}")
             continue
         handled.add(source)
-        entities = f"_desc-{label}" if label else ""
-        emit_derivative(ctx=ctx, subject=subject, session=session, entities=entities, suffix=suffix, sources=[source])
+        products[name] = source
+        if name in SLAP_SESSION_CALIBRATION:
+            label = SLAP_SESSION_CALIBRATION[name]
+            entities = f"_desc-{label}" if label else ""
+            emit_derivative(
+                ctx=ctx, subject=subject, session=session, entities=entities, suffix="calibration", sources=[source]
+            )
 
     sheet_row = ctx.session_sheet.get(session_dir.name)
     if sheet_row is None:
@@ -849,6 +2074,21 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
         "animals": sum(counts.values()),
         **counts,
     }
+    with NWB_LOCK:
+        write_slap_nwb(
+            ctx=ctx,
+            subject=subject,
+            session=session,
+            acq_time=acq_time,
+            counts=counts,
+            products=products,
+            proofread=camera_files["proofread"],
+            predictions=camera_files["predictions"],
+            reprojections=camera_files["reprojections"],
+            videos=videos,
+            calibrations=calibrations,
+            outcome=outcome,
+        )
     report_leftovers(session_dir=session_dir, handled=handled, outcome=outcome, ctx=ctx)
     write_scans(ctx=ctx, subject=subject, session=session, videos=all_videos, acq_time=acq_time)
     return outcome
@@ -858,87 +2098,28 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
 # Derivative sidecars
 # ---------------------------------------------------------------------------
 #
-# One sidecar per kind of derivative file sits at the derivative's root and applies to every file of
-# that kind below it, by the BIDS inheritance principle. What differs per file is in the raw dataset:
-# each session's frame rate in its video sidecars, its source folder and track names in sessions.tsv.
-#
-# BIDS allows one applicable sidecar per directory level, so all calibration files share calibration.json:
-# a desc-<label>_calibration.json beside it would apply to the same files.
+# The calibration files are the only native files left beside the NWB. One sidecar at the derivative's
+# root describes them all, by the BIDS inheritance principle: BIDS allows one applicable sidecar per
+# directory level, and a desc-<label>_calibration.json beside it would apply to the same files.
 
+DYAD_DERIVATIVE_SIDECARS = {
+    "calibration.json": {
+        "Description": (
+            "Camera calibration in anipose/sleap-anipose format. Without a desc entity: the cameras' "
+            "intrinsics, distortion and extrinsics. desc-board: the ChArUco board used. desc-detections: "
+            "the board corners detected, triangulated and reprojected during the calibration."
+        )
+    },
+}
 
-def skeleton_field(ctx: Context, /) -> dict[str, Any]:
-    field = {"Skeleton": ctx.skeleton} if ctx.skeleton else {}
-    return field
-
-
-def dyad_derivative_sidecars(ctx: Context, /) -> dict[str, dict[str, Any]]:
-    skeleton = skeleton_field(ctx)
-    sidecars = {
-        "desc-predictions_pose.json": {"Description": ctx.dataset["pose_2d_description"], "Units": "pixel", **skeleton},
-        "desc-arena_pose.json": {
-            "Description": (
-                "3D pose, translated and rotated into the arena frame with z as height and the floor at z = 0. "
-                "Axes of `tracks` are (frame, animal, node, xyz). Each session's track names are in the "
-                "sessions.tsv of its subject in sourcedata/rawbids/."
-            ),
-            "Units": ctx.dataset["pose_units_3d"],
-            "TrackSexes": ctx.dataset["track_sexes"],
-            **skeleton,
-        },
-        "calibration.json": {
-            "Description": (
-                "Camera calibration in anipose/sleap-anipose format. Without a desc entity: the cameras' "
-                "intrinsics, distortion and extrinsics. desc-board: the ChArUco board used. desc-detections: "
-                "the board corners detected, triangulated and reprojected during the calibration."
-            )
-        },
-    }
-    return sidecars
-
-
-def slap_derivative_sidecars(ctx: Context, /) -> dict[str, dict[str, Any]]:
-    skeleton = skeleton_field(ctx)
-    units_3d = ctx.dataset["pose_units_3d"]
-    sidecars = {
-        "desc-proofread_pose.json": {
-            "Description": "Proofread 2D SLEAP tracks of one camera.",
-            "Units": "pixel",
-            **skeleton,
-        },
-        "desc-predictions_pose.json": {
-            "Description": (
-                "2D predictions of one camera, not proofread. For side and sideL they come from a separate "
-                "side-camera model."
-            ),
-            "Units": "pixel",
-            **skeleton,
-        },
-        "desc-reprojections_pose.json": {
-            "Description": (
-                "The 3D pose reprojected into the cameras. A file with a recording entity holds that camera's, "
-                "as SLEAP labels. The HDF5 file without one holds every camera's."
-            ),
-            "Units": "pixel",
-            **skeleton,
-        },
-        "desc-camera_pose.json": {
-            "Description": "3D pose in the calibration (camera) frame.",
-            "Units": units_3d,
-            **skeleton,
-        },
-        "desc-arena_pose.json": {"Description": "3D pose aligned to the arena.", "Units": units_3d, **skeleton},
-        "desc-arenalandmarks_pose.json": {
-            "Description": "The arena landmarks in the aligned frame.",
-            "Units": units_3d,
-        },
-        "calibration.json": {
-            "Description": (
-                "Camera calibration. Without a desc entity: the cameras' intrinsics, distortion and extrinsics, "
-                "in anipose format. desc-arena: the transform from the calibration frame to the arena."
-            )
-        },
-    }
-    return sidecars
+SLAP_DERIVATIVE_SIDECARS = {
+    "calibration.json": {
+        "Description": (
+            "Camera calibration. Without a desc entity: the cameras' intrinsics, distortion and extrinsics, "
+            "in anipose format. desc-arena: the transform from the calibration frame to the arena."
+        )
+    },
+}
 
 
 # ---------------------------------------------------------------------------
@@ -951,14 +2132,14 @@ LAYOUTS = {
         "convert": convert_dyad_session,
         "session_columns": DYAD_SESSION_COLUMNS,
         "participant_columns": DYAD_PARTICIPANT_COLUMNS,
-        "derivative_sidecars": dyad_derivative_sidecars,
+        "derivative_sidecars": DYAD_DERIVATIVE_SIDECARS,
     },
     "slap": {
         "session_glob": "sessions/*/*",
         "convert": convert_slap_session,
         "session_columns": SLAP_SESSION_COLUMNS,
         "participant_columns": SLAP_PARTICIPANT_COLUMNS,
-        "derivative_sidecars": slap_derivative_sidecars,
+        "derivative_sidecars": SLAP_DERIVATIVE_SIDECARS,
     },
 }
 
@@ -1183,7 +2364,7 @@ def write_dataset_files(*, ctx: Context) -> None:
     generator = {
         "Name": "convert_luc3d_to_bids.py",
         "Version": __version__,
-        "CodeURL": "https://github.com/brain-bbqs/bbqs-ash/tree/main/labs/talmo",
+        "CodeURL": CODE_URL,
     }
     common = {
         "BIDSVersion": settings["bids_version"],
@@ -1198,6 +2379,9 @@ def write_dataset_files(*, ctx: Context) -> None:
         path=output / "dataset_description.json",
         data={"Name": name, "DatasetType": "study", **common, "GeneratedBy": [generator]},
     )
+    # The study root is also the dandiset root, where `dandi upload` needs a dandiset.yaml. `dandi validate`
+    # reports that file as not part of BIDS unless the study ignores it.
+    (output / ".bidsignore").write_text("dandiset.yaml\n")
     (output / "README").write_text(
         readme_text(
             title=f"{name} (BIDS study dataset)",
@@ -1207,8 +2391,8 @@ def write_dataset_files(*, ctx: Context) -> None:
                 "",
                 "- sourcedata/rawbids/ holds the videos as a BEP047 raw BIDS dataset. Its subjects are pairs",
                 "  or cohorts of mice. sourcedata/mice.tsv lists the individual mice.",
-                "- derivatives/pipeline-luc3d/ holds the 2D pose, 3D pose, reprojections, camera calibration,",
-                "  the SLEAP models and the pose skeleton.",
+                "- derivatives/pipeline-luc3d/ holds one NWB file per session with its 2D and 3D pose, the",
+                "  camera calibration files, the SLEAP models and the pose skeleton.",
                 "- docs/ holds the lab's own README, manifest, quality tables and subject tables, which describe",
                 "  the videos and the pose alike.",
                 "",
@@ -1267,26 +2451,28 @@ def write_dataset_files(*, ctx: Context) -> None:
     )
     # BIDS has no rule for these files. As OpenNeuroDerivatives datasets do, the derivative lists them in
     # a .bidsignore at its own root, the only level where the validator would otherwise reject them.
-    (root / ".bidsignore").write_text("/models\n/mouse_skeleton.toml\n*_pose.*\n*_calibration.*\n/calibration.json\n")
-    for sidecar_name, sidecar in LAYOUTS[dataset["layout"]]["derivative_sidecars"](ctx).items():
+    (root / ".bidsignore").write_text(
+        "/models\n/mouse_skeleton.toml\n*_pose.*\n*_calibration.*\n/calibration.json\n*.nwb\n"
+    )
+    for sidecar_name, sidecar in LAYOUTS[dataset["layout"]]["derivative_sidecars"].items():
         write_json(path=root / sidecar_name, data=sidecar)
     (root / "README").write_text(
         readme_text(
             title=f"{name} pose",
             ctx=ctx,
             body=[
-                "Per-camera 2D pose in native SLEAP .slp and analysis .h5 files, and the 3D pose, reprojections",
-                "and camera calibration in the lab's native HDF5 and TOML files. models/ holds the SLEAP models.",
-                "mouse_skeleton.toml is the skeleton the pose files share.",
+                "One NWB file per session, sub-<subject>_ses-<session>_behavior+image.nwb, holds the session's",
+                "pose with the ndx-pose extension: each animal's 3D pose, its 2D pose in every camera, SLEAP's",
+                "scores, the cameras with their calibration, and links to the videos in sourcedata/rawbids/.",
+                "Every value keeps the float64 precision of the lab's file it comes from. The NWB replaces the",
+                "lab's per-camera SLEAP files and its 3D files, which stay in the incoming deposit.",
                 "",
-                "Files keep their native formats and bytes. The pose and calibration suffixes and the models/",
-                "folder and the skeleton file are not part of the BIDS specification, so the .bidsignore here",
-                "lists them.",
+                "The camera calibration files stay beside each NWB file in their native formats and bytes.",
+                "models/ holds the SLEAP models and mouse_skeleton.toml the skeleton, both verbatim.",
+                "calibration.json at this root describes every calibration file below it, by the BIDS",
+                "inheritance principle.",
                 "",
-                "Each JSON sidecar at this root describes one kind of file, and by the BIDS inheritance",
-                "principle applies to every file of that kind below it. Each file comes from the lab's folder",
-                "of the same session and, given a recording entity, camera. The videos' sidecars and each",
-                "subject's sessions.tsv in sourcedata/rawbids/ name that folder and give the frame rate.",
+                "None of these files is part of the BIDS specification, so the .bidsignore here lists them.",
             ],
         )
     )
@@ -1512,6 +2698,7 @@ def convert_dataset(
     ctx = Context(
         settings=settings,
         dataset=dataset,
+        dataset_key=dataset_key,
         collection_dir=collection_dir,
         output_dir=standardized_dir,
         ffprobe_bin=ffprobe_bin,
