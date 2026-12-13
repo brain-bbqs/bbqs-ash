@@ -73,7 +73,7 @@ The raw BIDS dataset sits in `sourcedata/rawbids/`, as in the Kemere conversion.
 | --- | --- |
 | `<cam>/<cam>-<ts>-0000_h264_CRF20_denoised.mp4` | `sourcedata/rawbids`, `<ses>_recording-<cam>_video.mp4`. The NWB links it as `acquisition/video_<cam>`. |
 | `<cam>/*.predictions.proofread.slp.analysis.h5` (six cameras) | NWB. 2D track `t` is `PoseEstimation_<cam>` in `MultiCameraPoseEstimation_track<t>`, with its scores in `TrackScores_track<t>_<cam>`. |
-| `<cam>/*.mp4.predictions.slp` (side and sideL) | NWB, read with `sleap-io`. Track `k` is `PoseEstimation_<cam>_track<k>`, beside the animals' containers, with `TrackScores_track<k>_<cam>`. |
+| `<cam>/*.mp4.predictions.slp` (side and sideL) | NWB, read with `sleap-io`. The camera's tracks share `PoseEstimation_<cam>_slot<i>` containers beside the animals' containers, with `TrackScores_slot<i>_<cam>` (see "Tracks that are not an animal's"). |
 | `reprojections.h5` | NWB. Track `t` in camera `<cam>` is `PoseEstimation_<cam>_reprojection` in `MultiCameraPoseEstimation_track<t>`, for all eight cameras. |
 | `<cam>/*.reprojections.slp.h5` | NWB. Its point scores are the `confidence` of the reprojection series, and its other scores `TrackScores_track<t>_<cam>_reprojection`. Its points repeat `reprojections.h5` (see "Checked on real files"). |
 | `aligned_points3d.h5` | NWB. Track `t` is the 3D series of `MultiCameraPoseEstimation_track<t>`, in the arena frame. |
@@ -126,7 +126,8 @@ NWBFile  identifier=<uuid5>  session_id="20250827141755"
     MultiCameraPoseEstimation_track<t>_calibrationframe    SLAP-2M: its 3D in the calibration frame
     TrackScores_<animal>_<label>          TimeSeries (frames, 3): instance score, tracking score, occupancy
     TrackScores_track<t>_<label>_reprojection    SLAP-2M: the scores of the lab's reprojection file
-    PoseEstimation_<label>_track<k>       a 2D track that is not an animal's, with TrackScores_track<k>_<label>
+    PoseEstimation_<label>_slot<i>        2D tracks that are not an animal's, one after another
+    TrackScores_slot<i>_<label>           their scores, and the number of the track that holds each frame
     ArenaLandmarks                        SLAP-2M: table of the arena landmarks, x, y, z in mm
 ```
 
@@ -139,9 +140,28 @@ NWBFile  identifier=<uuid5>  session_id="20250827141755"
 | MouseDyad-10M, 3D | The track name holds the animal ID, `181321_0`. | From the files |
 | MouseDyad-10M, 2D | Track `t` is the animal of sex `track_sexes[t]`, male then female. | `PROVISIONAL` (Q10). The dataset card says so. The 2D files do not. |
 | SLAP-2M, proofread 2D | Track `t` is the animal of 3D track `t`. | `PROVISIONAL` (Q16). The 3D was triangulated from the proofread 2D. |
-| SLAP-2M, side and sideL | A track is a fragment the tracker followed, not an animal. Each is its own `PoseEstimation` beside the animals' containers. | Requester's decision (Request 25) |
+| SLAP-2M, side and sideL | A track is a fragment the tracker followed, not an animal. The tracks share slots beside the animals' containers. | Requester's decisions (Requests 25 and 28) |
 
-The track order names the animals only when a camera's file has one track per animal. When it has another number, none of its tracks is assigned, and each goes beside the animals' containers as `PoseEstimation_<label>_track<k>`, cut to the span from its first to its last frame. The run report names the camera. One file of the deposit is like that: camera `21372316` of MouseDyad-10M session `20250904_140306`, whose 2D broke into 12 tracks. All 444 proofread SLAP-2M files have exactly the 3D's tracks.
+The track order names the animals only when a camera's file has one track per animal. When it has another number, none of its tracks is assigned, and they go beside the animals' containers in slots, as the side-camera tracks do. The run report names the camera. One file of the deposit is like that: camera `21372316` of MouseDyad-10M session `20250904_140306`, whose 2D broke into 12 tracks. All 444 proofread SLAP-2M files have exactly the 3D's tracks.
+
+### Tracks that are not an animal's
+
+A side camera's file holds up to 690 tracks, half of them 12 frames or shorter, and the side cameras of the deposit hold 16,898. They do not get a container each (Request 28). The tracks of a camera share slots:
+
+- A slot is a `PoseEstimation_<label>_slot<i>` with its `TrackScores_slot<i>_<label>`. Its series span the video from frame 0, like every other series of the file.
+- A track is alive from its first to its last frame. It takes the lowest slot that is free at its first frame and keeps it to its last. Tracks are placed in the order of their first frames, the lower track number first among equals (`assign_slots`).
+- A camera so has as many slots as it has tracks alive at once. In each of the 148 side-camera files that is the session's number of animals, which makes 252 slots in the deposit.
+- The last column of `TrackScores_slot<i>_<label>` is the number of the track that holds each frame, counted from 0 in the order of the camera's file. Every value of a slot is NaN in a frame where it holds no track.
+- A slot is not an animal. Where one track ends and the next begins, nothing says they are the same mouse.
+
+To read track `k` of a camera, find the frames of the slot that holds it:
+
+```python
+scores = behavior["TrackScores_slot0_side"].data[:]
+frames = numpy.flatnonzero(scores[:, -1] == k)
+```
+
+A container per track was built first and replaced. In the busiest session, `10072022145420` with 1,346 side tracks, it made a file of 371 MB with 24,002 groups, which `pynwb` took 130 s to open and a remote reader had to fetch 124 MB of to list. `processing/behavior` had 2,758 children there, of which Neurosift's object list reads the first 200. With slots the same session is 269 MB with 1,256 groups, opens in 6 s, lists from 12 MB, and has 82 children.
 
 ### Values, units and time
 
@@ -171,20 +191,13 @@ Each of these is marked `PROVISIONAL` in the description it affects, with its qu
 
 ### Checked on real files
 
-Five real sessions were converted and each NWB compared with the lab's files, array by array: 328 million values, all identical and all float64. They are MouseDyad-10M `20250827_141755` and `20250904_140306`, and SLAP-2M `10192022175658`, `10072022142111` and `10072022145420`.
+Five real sessions were converted and each NWB compared with the lab's files, array by array: 331 million values, all identical and all float64. They are MouseDyad-10M `20250827_141755` and `20250904_140306`, and SLAP-2M `10192022175658`, `10072022142111` and `10072022145420`.
 
 - A `.slp` holds the same points and scores as its analysis file, bit for bit, for the MouseDyad-10M predictions, the SLAP-2M proofread files and the SLAP-2M reprojection files. This is why the `.slp` files are not read.
 - A camera's own reprojection file repeats `reprojections.h5` to within 1.2e-13 pixels, a rounding difference. It leaves out a few points that `reprojections.h5` has, all outside the image where checked, and scores every point. The NWB takes the points from `reprojections.h5` and the scores from the camera's file. A difference above 1e-6 pixels is reported.
 - `aligned_points3d.h5` is `R (p - t)` of `points3d.h5`, with `R` and `t` from `alignment.toml`. The converter checks this per session and says so in the series' `reference_frame`, or reports the session.
 - `sleap-io`'s whole-file array is float32, while the side-camera files hold float64. The converter reads them instance by instance, which keeps float64.
-
-### The side cameras make some files heavy
-
-The side-camera model leaves many short tracks: 67 per camera file at the median, up to 690, and half of them 12 frames or shorter. With one `PoseEstimation` per track, as approved, the busiest session (`10072022145420`, 1,346 side tracks) holds 24,002 groups and 91,603 datasets. Its file is 371 MB, of which 88 MB is HDF5 overhead. `pynwb` takes 130 s to open it, and NWB Inspector 313 s to check it. A session with 40 side tracks opens in 5 s, and a MouseDyad-10M session in 1 s. NWB Inspector's orientation check also flags every track of one or two frames, since it expects time to be the longest axis: 3,120 messages for that session, none of them an error.
-
-A viewer feels it too. Neurosift's object list reads the first 200 children of a group, and `processing/behavior` has more in 46 of the 74 SLAP-2M sessions, up to 2,758. The side-camera containers come first by name, so the score series fall off the list in those sessions.
-
-In every one of the 148 side-camera files, the largest number of tracks alive at once is the session's number of animals. Q18 in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md) puts the alternative that follows from it to the requester: as many containers per side camera as the session has animals, 252 in the deposit instead of 16,898.
+- Every track of a side camera, and of the 12-track MouseDyad-10M camera, sits whole in one slot at its own frames, and every other value of the slots is NaN. Each camera has as many slots as it has tracks alive at once: 2, 3 and 4 in the three SLAP-2M sessions, which is their number of mice, and 2 for the MouseDyad-10M camera.
 
 ## Tables from the lab
 
@@ -257,7 +270,7 @@ python3 code/convert_luc3d_to_bids.py \
 | `--tables` | The lab tables the config names. Beside the config by default. |
 | `--results` | Write the sessions left unconverted as `{"pending": {...}, "failed": {...}}` |
 
-Sessions convert in parallel, but write their NWB files one at a time. h5py serializes every HDF5 call, so writing side by side gains nothing, and taking turns keeps one session's pose in memory at a time. The converter peaks at about 1.8 GB for a MouseDyad-10M session of 180,000 frames, and at as much for the busiest SLAP-2M session. A real MouseDyad-10M session converts in about 25 s and a SLAP-2M session in 10 to 140 s, apart from copying the videos. No video is decoded.
+Sessions convert in parallel, but write their NWB files one at a time. h5py serializes every HDF5 call, so writing side by side gains nothing, and taking turns keeps one session's pose in memory at a time. The converter peaks at about 1.8 GB for a MouseDyad-10M session of 180,000 frames, and at as much for the busiest SLAP-2M session. It stays there over several sessions in one run, since each session's arrays are collected before the next is built. A real MouseDyad-10M session converts in about 25 s and the busiest SLAP-2M session in about 35 s, apart from copying the videos. No video is decoded.
 
 A session is skipped when its `scans.tsv` exists, which is written last, after the NWB. A MouseDyad-10M session without its 3D file is reported as pending, because that file is the only source of the animal pair. A session whose camera folders do not match its calibration file fails, and so does one whose NWB cannot be written.
 
@@ -302,8 +315,8 @@ Checked on 2026-12-13 on five real sessions converted from `000641`, with `pynwb
 | Check | Result |
 | --- | --- |
 | `pynwb.validate` | No errors in any of the five files. |
-| NWB Inspector, DANDI configuration | Nothing for the two MouseDyad-10M files. For the three SLAP-2M files only `check_data_orientation`, a best-practice warning on side-camera tracks of one or two frames (see "The side cameras make some files heavy"). |
-| `dandi validate` on each study root, with a `dandiset.yaml` in place | "No errors found" for both studies. The BIDS part passes, the NWB files are inspected, and the same orientation warnings are listed for SLAP-2M. It took 5 s for the two MouseDyad-10M sessions and 8 min for the three SLAP-2M sessions. |
+| NWB Inspector, DANDI configuration | Nothing for any of the five files. |
+| `dandi validate` on each study root, with a `dandiset.yaml` in place | "No errors found" for both studies. The BIDS part passes and the NWB files are inspected. It lists only two keys BIDS recommends in the study's `dataset_description.json`, `HEDVersion` and `SourceDatasets`. It took 14 s for the two MouseDyad-10M sessions and 48 s for the three SLAP-2M sessions. |
 | External video links | Each `external_file` resolves from the NWB to the video in `sourcedata/rawbids/`, four levels up. NWB Inspector checks this and flags nothing. |
 
 Not checked from the build sandbox: opening a file in Neurosift, and the upload itself. The plan gates the batch on the first, and `neurosift.app` cannot be reached from there. Its source was read instead, on 2026-12-13. It gives a pose view to each per-camera `PoseEstimation` and none to `MultiCameraPoseEstimation`, whose 3D series open one at a time as traces. For a file on the archive it does not follow a video link that climbs out of the NWB file's folder, as the links here do. To look at a converted session before any upload, run `neurosift view-nwb <file>` with one `--video <video>` per camera. Q19 in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md) holds the details and what they leave to the requester, and Q12 the upload.

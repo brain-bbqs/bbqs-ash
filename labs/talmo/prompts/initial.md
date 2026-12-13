@@ -570,3 +570,18 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - Q18 was explained again in plain terms. The `side` and `sideL` cameras of SLAP-2M hold short fragment tracks, not one track per mouse. The question is whether each fragment keeps a container of its own, as approved and built, or whether a camera gets as many containers as the session has mice, with the fragments placed one after another in them.
 - Nothing was changed. Q18 is still the requester's to decide.
+
+---
+
+## Request 28 — Side-camera tracks share containers
+
+> Switch side tracks
+
+### What happened
+
+- Q18 is decided. The 2D tracks of a SLAP-2M side camera no longer get a `PoseEstimation` each. They share slots, `PoseEstimation_<camera>_slot<i>`, as many as the camera has tracks alive at once. A track takes the lowest slot that is free at its first frame and keeps it to its last. The last column of `TrackScores_slot<i>_<camera>` gives the number of the track that holds each frame.
+- The one MouseDyad-10M camera whose file holds 12 tracks for two animals is stored the same way, as the answer to Request 27 said it would be. Its tracks fit two slots.
+- The five real sessions were converted again and compared with the lab's files. Every track sits whole in one slot at its own frames, every other value of the slots is NaN, and all 331 million values are identical and float64. All five pass `pynwb` validation and `dandi validate`. NWB Inspector, which had flagged the tracks of one or two frames, now flags nothing.
+- The busiest session went from 24,002 groups to 1,256, from 371 MB to 269 MB, and from 130 s to 6 s to open in `pynwb`. `processing/behavior` has 82 children there, where it had 2,758.
+- `prompts/nwb-plan.md` holds the decision and the new mapping, and Q18 moved to "Resolved" in `OPEN_QUESTIONS.md`.
+- Two things were found on the way and not asked for. A finished session's arrays stayed in memory while the next was built, which doubled the peak of a run over several sessions. They are now collected first. Q16 gained a check: in three sessions, the lab's reprojection of 3D track `t` lies a few pixels from each camera's proofread 2D track `t` and far from the others, so the grouping by track number holds there.
