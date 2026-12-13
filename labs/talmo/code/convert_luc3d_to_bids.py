@@ -34,6 +34,7 @@ import concurrent.futures
 import csv
 import dataclasses
 import datetime
+import gc
 import json
 import os
 import re
@@ -511,7 +512,8 @@ COMPRESS_FROM_FRAMES = 1024
 # blocks of 1 MiB keep every object header and attribute in the first megabytes of the file.
 META_BLOCK_BYTES = 1024 * 1024
 # h5py serializes every HDF5 call, so sessions gain nothing by writing their NWB files side by side.
-# Taking turns keeps one session's pose arrays in memory at a time.
+# Taking turns keeps one session's pose arrays in memory at a time, given that each turn ends with a
+# gc.collect(): pynwb's containers refer to each other in cycles, which reference counting does not free.
 NWB_LOCK = threading.Lock()
 # Per-camera reprojection files repeat reprojections.h5 to within rounding. A larger difference is reported.
 REPROJECTION_TOLERANCE = 1e-6
@@ -1584,6 +1586,7 @@ def convert_dyad_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
             calibrations=calibrations,
             outcome=outcome,
         )
+        gc.collect()
     report_leftovers(session_dir=session_dir, handled=handled, outcome=outcome, ctx=ctx)
     write_scans(ctx=ctx, subject=subject, session=session, videos=all_videos, acq_time=acq_time)
     return outcome
@@ -2158,6 +2161,7 @@ def convert_slap_session(*, session_dir: Path, ctx: Context) -> SessionOutcome:
             calibrations=calibrations,
             outcome=outcome,
         )
+        gc.collect()
     report_leftovers(session_dir=session_dir, handled=handled, outcome=outcome, ctx=ctx)
     write_scans(ctx=ctx, subject=subject, session=session, videos=all_videos, acq_time=acq_time)
     return outcome
