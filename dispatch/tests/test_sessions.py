@@ -175,12 +175,18 @@ def test_load_session_specs_reads_context_outputs_seed_and_retired(tmp_path):
         (
             "talmo/mouse-dyad-10m",
             "20250827_141755",
-            ["sourcedata/rawbids/sub-1x2/ses-20250827141755/sub-1x2_ses-20250827141755_scans.tsv"],
+            [
+                "derivatives/pipeline-luc3d/sub-181313x181321/ses-20250827141755/"
+                "sub-181313x181321_ses-20250827141755_behavior+image.nwb"
+            ],
         ),
         (
             "talmo/slap-2m",
             "10072022120554",
-            ["sourcedata/rawbids/sub-cohortW0A0B1/ses-20221007120554/sub-cohortW0A0B1_ses-20221007120554_scans.tsv"],
+            [
+                "derivatives/pipeline-luc3d/sub-cohortW0A0B1/ses-20221007120554/"
+                "sub-cohortW0A0B1_ses-20221007120554_behavior+image.nwb"
+            ],
         ),
     ],
 )
@@ -192,6 +198,30 @@ def test_committed_output_rules_recognize_what_each_converter_publishes(project_
     actual = set().union(*(published_sessions([session_id], outputs=rule, assets=assets) for rule in spec.outputs))
 
     assert actual == {session_id}
+
+
+@pytest.mark.parametrize(
+    ("project_key", "session_id", "session"),
+    [
+        (
+            "talmo/mouse-dyad-10m",
+            "20250827_141755",
+            "sub-181313x181321/ses-20250827141755/sub-181313x181321_ses-20250827141755",
+        ),
+        ("talmo/slap-2m", "10072022120554", "sub-cohortW0A0B1/ses-20221007120554/sub-cohortW0A0B1_ses-20221007120554"),
+    ],
+)
+def test_talmo_session_published_before_the_nwb_does_not_count_as_published(project_key, session_id, session):
+    """The videos and native pose files of the layout before the NWB are not the current code's output.
+
+    A runner without a manifest would otherwise take such a session for converted and never write its NWB."""
+    spec = load_session_specs(Path(__file__).resolve().parents[1] / "sessions.json")[project_key]
+    earlier = [f"sourcedata/rawbids/{session}_scans.tsv", f"derivatives/pipeline-luc3d/{session}_desc-arena_pose.h5"]
+    assets = [RemoteAsset(path=path, size=1, modified="m") for path in earlier]
+
+    actual = set().union(*(published_sessions([session_id], outputs=rule, assets=assets) for rule in spec.outputs))
+
+    assert actual == set()
 
 
 def test_one_zhang_animal_alone_does_not_count_as_published():
