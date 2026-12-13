@@ -1705,6 +1705,8 @@ def add_reprojections(
     with h5py.File(source, "r") as file:
         reprojected = {name: file[name][()] for name in file if isinstance(file[name], h5py.Dataset)}
     expected = (len(who), len(nodes), 2)
+    for camera in sorted(set(own_files) - set(reprojected)):
+        outcome.warnings.append(f"Camera {camera}: {source.name} lacks it, so its own reprojection file is not written")
     for camera, points in sorted(reprojected.items()):
         if camera not in cameras:
             raise SourceDataError(f"{source.name} holds camera {camera!r}, which has no video")
@@ -1724,10 +1726,12 @@ def add_reprojections(
             if scored is not None:
                 difference = numpy.abs(scored[index].points - points[:, index])
                 worst = 0.0 if numpy.isnan(difference).all() else float(numpy.nanmax(difference))
-                if worst > REPROJECTION_TOLERANCE:
+                extra = int((~numpy.isnan(scored[index].points) & numpy.isnan(points[:, index])).sum())
+                if worst > REPROJECTION_TOLERANCE or extra:
                     outcome.warnings.append(
                         f"Camera {camera}, track {index}: its reprojection file differs from {source.name} by "
-                        f"up to {worst:g} pixels. The NWB holds the points of {source.name}"
+                        f"up to {worst:g} pixels and holds {extra} values that file lacks. The NWB holds the "
+                        f"points of {source.name}"
                     )
                 confidence = {"confidence": scored[index].confidence, "confidence_definition": REPROJECTION_CONFIDENCE}
                 scores.append(
@@ -1909,6 +1913,8 @@ def write_slap_nwb(
             software=source_software,
             outcome=outcome,
         )
+    elif reprojections:
+        outcome.warnings.append("No reprojections.h5, so the cameras' own reprojection files are not written")
 
     aligned_name = f"{session_stem(subject=subject, session=session)}_desc-arena_calibration.toml"
     reference_frame = metadata["pose_3d"]["reference_frame"].format(alignment_file=aligned_name)

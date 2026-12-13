@@ -408,6 +408,21 @@ def test_failed_nwb_write_leaves_no_file_and_no_converted_session(tmp_path, monk
     assert list((tmp_path / "out").rglob("*_scans.tsv")) == []
 
 
+def test_reprojection_files_without_reprojections_h5_are_reported(tmp_path, capsys):
+    incoming = tmp_path / "in"
+    conv.shutil.copytree(EXAMPLE_RAW, incoming)
+    (incoming / SLAP_RAW.relative_to(EXAMPLE_RAW) / "reprojections.h5").unlink()
+
+    exit_code = convert(dataset="slap-2m", output=tmp_path / "out", incoming=incoming)
+
+    report = capsys.readouterr().out
+    assert exit_code == 0
+    assert "No reprojections.h5, so the cameras' own reprojection files are not written" in report
+    with pynwb.NWBHDF5IO(str(tmp_path / "out" / NWB_FILES["slap"]), "r") as io:
+        container = io.read().processing["behavior"]["MultiCameraPoseEstimation_track0"]
+        assert sorted(container.pose_estimations) == ["PoseEstimation_back"]
+
+
 def test_slp_without_its_analysis_file_fails_the_session(tmp_path):
     """The NWB is written from the analysis file. A camera with only the .slp would lose its 2D silently."""
     incoming = tmp_path / "in"
