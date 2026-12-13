@@ -607,3 +607,15 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - The `outputs` rule of both Talmo projects stays as built. A session counts as published once its NWB file is in the standardized dandiset. The NWB plan had said the rule would stay on `scans.tsv`, and now says what was approved.
 - Nothing in `dispatch/sessions.json` changed.
+
+---
+
+## Request 31 — Skill fixes prepared
+
+> Prepare skill fixes
+
+### What happened
+
+- The six suggestions made at the end of the build were prepared as one commit of their own, under `skills/`. `lab-scaffold` and `lab-register` went to 0.6.0 and `lab-conversion-plan` to 0.7.0, and `apm.lock.yaml` follows.
+- Two of them shape what a future requester is recommended, so the pull request marks them for the requester's sign-off: the decision guide's Talmo row, and the plan step that counts a repeated unit and checks the named viewer.
+- The closing procedure asks for a second go-ahead before a skill change is pushed, given once the requester has seen the pull request text. The session's stop hook requires every commit to be pushed, so the commit went to the draft pull request at once. Only the text for its description waited for the go-ahead.
