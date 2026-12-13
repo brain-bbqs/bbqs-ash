@@ -42,7 +42,7 @@ The NWB files carry their own provisional values, each marked `PROVISIONAL` in t
 
 ## Before the batch runs
 
-The approved NWB plan gates the conversion of every session on one converted real session passing `dandi validate` and opening in Neurosift. Five real sessions were converted in the build sandbox and pass `pynwb` validation, NWB Inspector and `dandi validate` (results in [`code/README.md`](code/README.md), "Validation"). Neurosift cannot be reached from there, so that check is the requester's. Q18 in [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) is also open: the SLAP-2M side cameras hold so many short tracks that the busiest files are slow to open.
+The approved NWB plan gates the conversion of every session on one converted real session passing `dandi validate` and opening in Neurosift. Five real sessions were converted in the build sandbox and pass `pynwb` validation, NWB Inspector and `dandi validate` (results in [`code/README.md`](code/README.md), "Validation"). Neurosift cannot be reached from there, so that check is the requester's. Two questions in [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) are the requester's as well. Q18: the SLAP-2M side cameras hold so many short tracks that the busiest files are slow to open and a viewer lists only part of them. Q19: what Neurosift's source says it shows of the 3D and the linked videos.
 
 ## Dandiset metadata
 
