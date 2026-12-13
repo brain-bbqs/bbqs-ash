@@ -19,7 +19,6 @@ When a question is answered, quote the answer into `prompts/initial.md` as a new
 | [Q15](#q15-mousedyad-10m-calibration-frame) | MouseDyad-10M calibration units, and the transform to the 3D's arena frame | Waiting on the lab | Relating the NWB cameras to the 3D |
 | [Q16](#q16-slap-2m-track-correspondence) | Is SLAP-2M track `t` the same animal in every camera and in the 3D? | Assumed in the NWB. Holds in the three sessions checked, unconfirmed by the lab | Per-animal grouping of the SLAP-2M NWB |
 | [Q17](#q17-scores-of-the-slap-2m-reprojection-files) | How are the scores of the SLAP-2M reprojection files computed? | Waiting on the lab | The `confidence_definition` of the reprojection series |
-| [Q19](#q19-what-neurosift-shows-of-the-file) | Does Neurosift show the 3D and the linked videos? | Read from its source, for the requester to check and decide | The plan's gate on the batch |
 | [Q12](#q12-dandi-upload-not-yet-tried) | DANDI upload behavior | `dandi validate` passes, upload deferred to the first real run | Upload |
 
 ## Waiting on the lab or the preprint
@@ -90,21 +89,6 @@ Added while the NWB was built. Each camera folder holds a reprojection file of i
 - **Current handling:** the scores are stored as they are, the point score as the `confidence` of each reprojection series and the rest in `TrackScores_track<t>_<camera>_reprojection`. Their descriptions say the definition is not documented.
 - **Where it lands:** `REPROJECTION_CONFIDENCE` in `code/convert_luc3d_to_bids.py`.
 
-## For the requester
-
-### Q19. What Neurosift shows of the file
-
-Added while the NWB was built. The plan gates the batch on opening one converted session in Neurosift, and asks that the choice come back to the requester if its pose view misses the `MultiCameraPoseEstimation` containers. `neurosift.app` cannot be reached from the build sandbox, so no file was opened there. What follows was read from Neurosift's source, the `main` branch of `flatironinstitute/neurosift` on 2026-12-13, and from applying its rules to the five converted real sessions. The viewer changes often, so the requester's own look decides.
-
-- **The 3D:** the pose view, "Pose overlay", takes a `PoseEstimation` that holds `PoseEstimationSeries`. `MultiCameraPoseEstimation` does not inherit from `PoseEstimation`, so it gets no pose view. Its 3D series open one at a time, as x, y and z traces over time. The "XY" view of a `SpatialSeries` takes two columns only.
-- **The 2D:** every per-camera `PoseEstimation` matches the pose view, whether it sits inside an animal's container or beside it. The view takes its time base from `starting_time` and `rate`, which is how every series here is timed. It ranks the videos by `original_videos`, which `ndx-pose` 0.4.0 deprecates, and by whether the name of the container or of the video holds the other's. It does not read the `source_video` link each container carries, so it would start on the session's first video and offer the others in a menu.
-- **The videos:** for a file on DANDI or EMBER, Neurosift drops the leading `../` of a relative `external_file` and looks for the rest below the NWB file's own folder. The links here climb four levels to `sourcedata/rawbids/`, as approved, so neither the videos nor the overlay on them would load from the archive. A local file is another matter. `neurosift view-nwb <file>`, with one `--video <video>` per camera, matches each video by file name.
-- **The object list:** it reads the first 200 children of a group and says so when it leaves some out. `processing/behavior` has at most 82 here, now that the side-camera tracks share slots (Request 28).
-- **The embargo:** Neurosift takes an EMBER API key in its settings and sends it to `api-dandi.emberarchive.org`.
-- **For the requester:** whether the 3D stays in `MultiCameraPoseEstimation` and the video links stay relative, both as approved. Both are the standard form. `ndx-pose` 0.4.0 defines `MultiCameraPoseEstimation` for 3D triangulated from synchronized cameras, and NWB Inspector asks for relative video paths. Today's Neurosift would give the 3D a pose view only if it were stored a second time in a plain `PoseEstimation`, and would play the videos from the archive only if they sat beside the NWB files. The other way is to raise both with Neurosift.
-- **Current handling:** as approved.
-- **Where it lands:** `write_dyad_nwb`, `write_slap_nwb` and `add_camera` in `code/convert_luc3d_to_bids.py`.
-
 ## Implemented, unconfirmed
 
 ### Q6. Camera timing in SLAP-2M
@@ -129,7 +113,7 @@ The BIDS validator has been run (Request 8, results in [`code/README.md`](code/R
 
 - `dandi validate` (0.85.0) was run on 2026-12-13 on both studies as converted from five real sessions, each with a `dandiset.yaml` at its root. It reports no errors: the BIDS part passes and the NWB files are inspected. The study root's `.bidsignore` lists `dandiset.yaml`, which `dandi validate` otherwise reports as not part of BIDS.
 - The upload itself could not be tried from the build sandbox. Both projects are registered with the default `upload_validation`, so a refused upload fails the run visibly. Switching to `ignore` is the requester's call.
-- Opening a converted session in Neurosift, which the NWB plan gates the batch on, is also still to do. Q19 holds what its source says to expect.
+- Opening a converted session in Neurosift, which the NWB plan gates the batch on, is also still to do. "What to expect in Neurosift" in [`code/README.md`](code/README.md) holds what its source says.
 
 ## Resolved
 
@@ -144,3 +128,4 @@ The BIDS validator has been run (Request 8, results in [`code/README.md`](code/R
 | Q13 | Derivative dataset names and where the models sit | Everything under `derivatives/pipeline-luc3d/` | Request 4 |
 | Q12 (part) | Should session `20250904_183921` be converted? | No. The lab excluded it from the paper and the release. | Request 6 |
 | Q18 | One NWB container per SLAP-2M side-camera track, or a few per camera? | A few per camera. The side cameras hold 16,898 tracks, up to 1,346 in a session. The tracks of a camera share slots, as many as it has tracks alive at once, and a column beside each slot's scores gives the track of each frame. | Request 28 |
+| Q19 | Does the 3D stay in `MultiCameraPoseEstimation`, and do the video links stay relative, though today's Neurosift gives the first no pose view and does not follow the second from the archive? | Yes. Both stay as approved. | Request 29 |

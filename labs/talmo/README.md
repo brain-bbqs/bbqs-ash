@@ -42,7 +42,7 @@ The NWB files carry their own provisional values, each marked `PROVISIONAL` in t
 
 ## Before the batch runs
 
-The approved NWB plan gates the conversion of every session on one converted real session passing `dandi validate` and opening in Neurosift. Five real sessions were converted in the build sandbox and pass `pynwb` validation, NWB Inspector and `dandi validate` (results in [`code/README.md`](code/README.md), "Validation"). Neurosift cannot be reached from there, so that check is the requester's. Q19 in [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) is the requester's as well: what Neurosift's source says it shows of the 3D and the linked videos.
+The approved NWB plan gates the conversion of every session on one converted real session passing `dandi validate` and opening in Neurosift. Five real sessions were converted in the build sandbox and pass `pynwb` validation, NWB Inspector and `dandi validate` (results in [`code/README.md`](code/README.md), "Validation"). Neurosift cannot be reached from there, so that check is the requester's. "What to expect in Neurosift" in [`code/README.md`](code/README.md) holds what its source says it shows of the 3D and the linked videos, both of which the requester kept as approved (Request 29).
 
 ## Dandiset metadata
 

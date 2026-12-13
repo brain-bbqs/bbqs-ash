@@ -585,3 +585,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - The busiest session went from 24,002 groups to 1,256, from 371 MB to 269 MB, and from 130 s to 6 s to open in `pynwb`. `processing/behavior` has 82 children there, where it had 2,758.
 - `prompts/nwb-plan.md` holds the decision and the new mapping, and Q18 moved to "Resolved" in `OPEN_QUESTIONS.md`.
 - Two things were found on the way and not asked for. A finished session's arrays stayed in memory while the next was built, which doubled the peak of a run over several sessions. They are now collected first. Q16 gained a check: in three sessions, the lab's reprojection of 3D track `t` lies a few pixels from each camera's proofread 2D track `t` and far from the others, so the grouping by track number holds there.
+
+---
+
+## Request 29 — The 3D container and the video links stay
+
+> Keep as approved
+
+### What happened
+
+- Q19 is decided. The 3D stays in `MultiCameraPoseEstimation` and the video links stay relative, as the plan has them. Today's Neurosift gives the first no pose view and does not follow the second from the archive, by its source as read on 2026-12-13.
+- Nothing in the converter changed. What Neurosift's source says to expect moved from `OPEN_QUESTIONS.md` to `code/README.md`, since the requester's own look at a converted session is still to come.
