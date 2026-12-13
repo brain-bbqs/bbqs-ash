@@ -170,3 +170,19 @@ New keys under each dataset of `code/config.yaml`. Editing that file reconverts 
 - Chunk every series along time and gzip it, so a remote reader fetches a window of the recording, not the whole file.
 - Give every series and container a real description, which is what a viewer shows. NWB Inspector flags placeholders.
 - `sleap-io` joins the environment, for the side-camera `.slp` files.
+
+## Amendments at implementation
+
+What the build found or added, against the text above. The mapping tables stand. Items marked "for sign-off" change something a sentence of this plan says.
+
+- **For sign-off. The `outputs` rule of both projects now names the NWB file**, not `scans.tsv`. "Standard and granularity" says the rules stay as they are. A runner without a manifest rebuilds one from the archive's listing and counts a session matching the rule as converted by the current code. Sessions published before the NWB have a `scans.tsv` too, so they would never get an NWB there. `retired` and the registered commands are as planned.
+- **For the requester, Q18. The side cameras hold far more tracks than this plan counted**: 16,898 over 148 files, 67 per file at the median and up to 690. One `PoseEstimation` per track is built as approved and passes every check, but the busiest file takes `pynwb` 130 s to open. The alternative is in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md).
+- **A camera whose 2D file does not have one track per animal has no track assigned to an animal.** Its tracks go beside the animals' containers as `PoseEstimation_<label>_track<k>`, as the side-camera tracks do, each over its first to last frame. One file of the deposit is like that, the 12-track camera of MouseDyad-10M session `20250904_140306`. The identity rules above cover only files with one track per animal.
+- **The reprojection files do hold scores**, so they went in as the SLAP-2M table says: the point score as the `confidence` of each reprojection series, and the rest as `TrackScores_track<t>_<label>_reprojection`. Their points repeat `reprojections.h5` to within 1.2e-13 pixels and leave a few out, so the points come from `reprojections.h5`, and a difference above 1e-6 pixels is reported per session. How the scores are computed is Q17.
+- **Side-camera `TrackScores` have two columns**, instance score and tracking score, as the SLAP-2M table says. The `.slp` holds no occupancy, and none is derived.
+- **2D `reference_frame`**: (0, 0) is the centre of the top-left pixel, not its corner. SLEAP has stored points that way since format 1.1, and every file of the deposit is at 1.1 or later.
+- **Storage.** A series of 1,024 frames or more is chunked along time (16,384 frames) and gzipped. A shorter one is one contiguous block, since the many short side-camera tracks would otherwise spend more on chunk indexes than compression saves. The big arrays are written last and HDF5's metadata in 1 MiB blocks, so that a remote reader can list a file from its first megabytes.
+- **`sleap-io`'s whole-file array is float32.** The side-camera files are read instance by instance instead, which keeps their float64.
+- **The study root gains a `.bidsignore` listing `dandiset.yaml`**, as Chang's has. Without it `dandi validate` reports the file `dandi upload` needs there as not part of BIDS.
+- **`general/notes`** of every file holds the session's `experimental_code` and known issue, the timezone caveat, and a pointer to the open questions, since the descriptions cite them by number.
+- **Sizes.** A real MouseDyad-10M session's NWB is 335 MB, against 430 MB of analysis and 3D files and 838 MB of `.slp` files it replaces. SLAP-2M files of 2, 3 and 4 mice are 79, 238 and 371 MB.

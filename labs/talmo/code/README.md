@@ -1,13 +1,15 @@
 # `convert_luc3d_to_bids.py`
 
-Converts one Talmo lab LUC3D collection of dandiset `000641` into a BIDS study dataset. The videos become a raw BIDS dataset following [BEP047](https://github.com/bids-standard/bids-specification/pull/2231). The pose products go under `derivatives/` in their native formats.
+Converts one Talmo lab LUC3D collection of dandiset `000641` into a BIDS study dataset. The videos become a raw BIDS dataset following [BEP047](https://github.com/bids-standard/bids-specification/pull/2231). Each session's pose goes into one NWB file under `derivatives/`, written with [`ndx-pose`](https://github.com/rly/ndx-pose). The camera calibration files and the models stay beside it in their native formats.
 
 | Dataset key | Source collection | Standardized dandiset |
 | --- | --- | --- |
 | `mouse-dyad-10m` | `sourcedata/raw/luc3d/MouseDyad-10M` | `000643` |
 | `slap-2m` | `sourcedata/raw/luc3d/SLAP-2M` | `000642` |
 
-Nothing is re-encoded or rewritten. Every video and pose file is copied byte-for-byte under a BIDS name. Each video's JSON sidecar records what the file holds and where it came from. Metadata that many files share is written once, at the root of their dataset, and reaches them by the BIDS inheritance principle (see "Sidecars").
+No video is re-encoded. Every video, calibration file and model is copied byte-for-byte under a BIDS name. Each video's JSON sidecar records what the file holds and where it came from. Metadata that many files share is written once, at the root of their dataset, and reaches them by the BIDS inheritance principle (see "Sidecars").
+
+The pose is not copied. Every value of the lab's 2D, 3D, reprojection and score arrays is written into the session's NWB file at the float64 precision of its source file (see "The NWB file"). The lab's own pose files stay in the incoming dandiset `000641`.
 
 ## Target structure
 
@@ -15,6 +17,7 @@ Nothing is re-encoded or rewritten. Every video and pose file is copied byte-for
 <standardized>/                          DatasetType "study"
   dataset_description.json
   README
+  .bidsignore                            lists dandiset.yaml, which dandi keeps at this root
   docs/                                  the lab's README, manifest, quality tables and subject tables
   sourcedata/
     mice.tsv  mice.json                  the individual mice (see below)
@@ -34,32 +37,32 @@ Nothing is re-encoded or rewritten. Every video and pose file is copied byte-for
       .bidsignore
       models/                            the SLEAP models, verbatim
       mouse_skeleton.toml                the skeleton the pose files share
-      desc-predictions_pose.json  desc-arena_pose.json  calibration.json   one sidecar per kind of file
+      calibration.json                   describes every calibration file below
       sub-181313x181321/ses-20250827141755/        flat, no datatype folder, no sidecars
-        ..._recording-21241563_desc-predictions_pose.slp   (+ .h5)
-        ..._desc-arena_pose.h5
+        ..._behavior+image.nwb           the session's pose (see "The NWB file")
         ..._calibration.toml
         ..._desc-board_calibration.toml
         ..._desc-detections_calibration.h5
 ```
 
-The raw BIDS dataset sits in `sourcedata/rawbids/`, as in the Kemere conversion. Everything else, including the lab's own documents, sits in the derivative. `tests/expected_output/` holds a complete small example of both datasets.
+The raw BIDS dataset sits in `sourcedata/rawbids/`, as in the Kemere conversion. The pose, calibration and models sit in the derivative, and the lab's own documents in the study's `docs/`. `tests/expected_output/` holds a complete small example of both datasets, with the outline of each NWB file in `tests/expected_nwb.json`.
 
 ## Mapping, MouseDyad-10M
 
-`<ses>` stands for `sub-<pair>_ses-<session>`. "derivative" means `derivatives/pipeline-luc3d`.
+`<ses>` stands for `sub-<pair>_ses-<session>`. "derivative" means `derivatives/pipeline-luc3d`. "NWB" means `<ses>_behavior+image.nwb` in the derivative.
 
 | Source | Output |
 | --- | --- |
-| `sessions/<s>/<serial>/<serial>-<ts>.mp4` | `sourcedata/rawbids`, `<ses>_recording-<serial>_video.mp4` |
-| `sessions/<s>/<serial>/<serial>-<ts>.slp` and `.analysis.h5` | derivative, `<ses>_recording-<serial>_desc-predictions_pose.slp` and `.h5` |
-| `sessions/<s>/<ts>_points3d_translated_rotated_metric.h5` | derivative, `<ses>_desc-arena_pose.h5`. Also the source of the animal pair. |
-| `sessions/<s>/calibration/*_calibration.toml` | derivative, `<ses>_calibration.toml`. Each camera's block is also merged into its video sidecar. |
+| `sessions/<s>/<serial>/<serial>-<ts>.mp4` | `sourcedata/rawbids`, `<ses>_recording-<serial>_video.mp4`. The NWB links it as `acquisition/video_<serial>`. |
+| `sessions/<s>/<serial>/<serial>-<ts>.analysis.h5` | NWB. 2D track `t` is `PoseEstimation_<serial>` in the container of the animal of that track. Its instance scores, tracking scores and track occupancy are `TrackScores_<animal>_<serial>`. |
+| `sessions/<s>/<serial>/<serial>-<ts>.slp` | Not read. It holds the same predictions as the `.analysis.h5` SLEAP exported from it. |
+| `sessions/<s>/<ts>_points3d_translated_rotated_metric.h5` | NWB. Track `t` is the 3D series of `MultiCameraPoseEstimation_<animal>`. Also the source of the animal pair and the frame rate. |
+| `sessions/<s>/calibration/*_calibration.toml` | derivative, `<ses>_calibration.toml`. Each camera's block is also the NWB device `camera_<serial>`, and is merged into its video sidecar. |
 | `sessions/<s>/calibration/*_cboard.toml` | derivative, `<ses>_desc-board_calibration.toml` |
 | `sessions/<s>/calibration/*_calibration.metadata.h5` | derivative, `<ses>_desc-detections_calibration.h5` |
 | `models/**` | `derivatives/pipeline-luc3d/models/**`, verbatim |
 | `README.md`, `manifest.csv`, `qc_sessions.csv`, `qc_views.csv` | The study's `docs/`, since they describe the videos and the pose alike. The CSV tables are written as TSV, with `n/a` in empty cells. The README is headed by a note that it describes the deposit's layout, not the study's. |
-| `mouse_skeleton.toml` | `derivatives/pipeline-luc3d/`, beside its `dataset_description.json`, verbatim, since it concerns the pose alone. Its nodes and edges are also in the root sidecar of each pose kind. |
+| `mouse_skeleton.toml` | `derivatives/pipeline-luc3d/`, beside its `dataset_description.json`, verbatim. Its nodes and edges are also `Skeletons/mouse` in every NWB. |
 | anything else | reported in the run summary and not converted |
 
 ## Mapping, SLAP-2M
@@ -68,19 +71,22 @@ The raw BIDS dataset sits in `sourcedata/rawbids/`, as in the Kemere conversion.
 
 | Source | Output |
 | --- | --- |
-| `<cam>/<cam>-<ts>-0000_h264_CRF20_denoised.mp4` | `sourcedata/rawbids`, `<ses>_recording-<cam>_video.mp4` |
-| `<cam>/*.predictions.proofread.slp` and `.slp.analysis.h5` | derivative, `<ses>_recording-<cam>_desc-proofread_pose.slp` and `.h5` |
-| `<cam>/*.mp4.predictions.slp` (side and sideL) | derivative, `<ses>_recording-<cam>_desc-predictions_pose.slp` |
-| `<cam>/*.reprojections.slp` and `.slp.h5` | derivative, `<ses>_recording-<cam>_desc-reprojections_pose.slp` and `.h5` |
-| `points3d.h5` | derivative, `<ses>_desc-camera_pose.h5` |
-| `aligned_points3d.h5` | derivative, `<ses>_desc-arena_pose.h5` |
-| `aligned_cage_points3d.h5` | derivative, `<ses>_desc-arenalandmarks_pose.h5` |
-| `reprojections.h5` | derivative, `<ses>_desc-reprojections_pose.h5` |
-| `calibration.toml` | derivative, `<ses>_calibration.toml`. Each camera's block is also merged into its video sidecar. |
+| `<cam>/<cam>-<ts>-0000_h264_CRF20_denoised.mp4` | `sourcedata/rawbids`, `<ses>_recording-<cam>_video.mp4`. The NWB links it as `acquisition/video_<cam>`. |
+| `<cam>/*.predictions.proofread.slp.analysis.h5` (six cameras) | NWB. 2D track `t` is `PoseEstimation_<cam>` in `MultiCameraPoseEstimation_track<t>`, with its scores in `TrackScores_track<t>_<cam>`. |
+| `<cam>/*.mp4.predictions.slp` (side and sideL) | NWB, read with `sleap-io`. Track `k` is `PoseEstimation_<cam>_track<k>`, beside the animals' containers, with `TrackScores_track<k>_<cam>`. |
+| `reprojections.h5` | NWB. Track `t` in camera `<cam>` is `PoseEstimation_<cam>_reprojection` in `MultiCameraPoseEstimation_track<t>`, for all eight cameras. |
+| `<cam>/*.reprojections.slp.h5` | NWB. Its point scores are the `confidence` of the reprojection series, and its other scores `TrackScores_track<t>_<cam>_reprojection`. Its points repeat `reprojections.h5` (see "Checked on real files"). |
+| `aligned_points3d.h5` | NWB. Track `t` is the 3D series of `MultiCameraPoseEstimation_track<t>`, in the arena frame. |
+| `points3d.h5` | NWB. Track `t` is `MultiCameraPoseEstimation_track<t>_calibrationframe`, in the frame of the camera calibration. |
+| `aligned_cage_points3d.h5` | NWB, the table `ArenaLandmarks` |
+| `<cam>/*.predictions.proofread.slp`, `<cam>/*.reprojections.slp` | Not read. Each holds the same points and scores as the analysis file beside it. |
+| `calibration.toml` | derivative, `<ses>_calibration.toml`. Each camera's block is also the NWB device `camera_<cam>`, and is merged into its video sidecar. |
 | `alignment.toml` | derivative, `<ses>_desc-arena_calibration.toml` |
 | `master_sheet.tsv` | per-session columns of each `sub-<cohort>_sessions.tsv`. Copied into the study's `docs/` with `n/a` in empty cells. |
 | `models/**` and the other documents | as in MouseDyad-10M |
 | `<cam>/*.predictions.proofread.slpanalysis.h5` (three stray files) and anything else | reported in the run summary and not converted |
+
+A camera that has a `.slp` without the analysis file the NWB is written from fails its session, so that no 2D pose is left out silently. No camera of the deposit is like that.
 
 ## Naming decisions
 
@@ -95,6 +101,86 @@ Each one lives in a single function of `convert_luc3d_to_bids.py`.
 | SLAP-2M session | Folder name reordered from `MMDDYYYYHHMMSS` to ISO order. `10072022120554` is `ses-20221007120554`. | `slap_session_label` |
 | Camera | The camera folder name as the `recording` entity. | `recording_label` |
 | `acq_time` | The timestamp in the video names (MouseDyad-10M) or the session folder (SLAP-2M), without a timezone. | `iso_from_label` |
+| NWB file | `sub-<subject>_ses-<session>_behavior+image.nwb` in the derivative's session folder. `+image` marks the videos it links. | `nwb_path` |
+| NWB `identifier` | A UUID5 of the dataset key and the session label, so a rerun writes the same identifier. | `nwb_identifier` |
+
+## The NWB file
+
+One file per session, `sub-<subject>_ses-<session>_behavior+image.nwb`, written with `pynwb` (NWB 2.11) and `ndx-pose` 0.4.0. It follows the approved plan in [`../prompts/nwb-plan.md`](../prompts/nwb-plan.md). The goal is a file that viewers such as Neurosift can show: every stream is a standard type, every object carries a description, and a remote reader can list the file and fetch a window of a series without downloading it.
+
+```
+NWBFile  identifier=<uuid5>  session_id="20250827141755"
+  session_start_time  2025-08-27T14:18:04-04:00     timezone PROVISIONAL (Q9)
+  general/subject  Subject   the pair or cohort, sex U or O, age as a range, the animals in its description
+  general/devices
+    models/Blackfly S                     DeviceModel, manufacturer FLIR
+    camera_<label>                        CalibratedCamera: intrinsic matrix, distortion, rotation, translation
+  acquisition
+    video_<label>                         ImageSeries, external, linking the BEP047 video by relative path
+  processing/behavior
+    Skeletons/mouse                       15 nodes, 14 edges
+    MultiCameraPoseEstimation_<animal>    one per animal
+      <node> ...                          3D PoseEstimationSeries, (frames, 3) float64
+      PoseEstimation_<label> ...          the animal's 2D in one camera, (frames, 2) float64 with confidence
+      PoseEstimation_<label>_reprojection      SLAP-2M: its 3D reprojected into one camera
+    MultiCameraPoseEstimation_track<t>_calibrationframe    SLAP-2M: its 3D in the calibration frame
+    TrackScores_<animal>_<label>          TimeSeries (frames, 3): instance score, tracking score, occupancy
+    TrackScores_track<t>_<label>_reprojection    SLAP-2M: the scores of the lab's reprojection file
+    PoseEstimation_<label>_track<k>       a 2D track that is not an animal's, with TrackScores_track<k>_<label>
+    ArenaLandmarks                        SLAP-2M: table of the arena landmarks, x, y, z in mm
+```
+
+`<label>` is the BIDS `recording` entity, a camera serial number or position. `<animal>` is the animal ID in MouseDyad-10M (`181321`) and `track<t>` in SLAP-2M, whose mice have no IDs.
+
+### Which track is which animal
+
+| Collection | Rule | Status |
+| --- | --- | --- |
+| MouseDyad-10M, 3D | The track name holds the animal ID, `181321_0`. | From the files |
+| MouseDyad-10M, 2D | Track `t` is the animal of sex `track_sexes[t]`, male then female. | `PROVISIONAL` (Q10). The dataset card says so. The 2D files do not. |
+| SLAP-2M, proofread 2D | Track `t` is the animal of 3D track `t`. | `PROVISIONAL` (Q16). The 3D was triangulated from the proofread 2D. |
+| SLAP-2M, side and sideL | A track is a fragment the tracker followed, not an animal. Each is its own `PoseEstimation` beside the animals' containers. | Requester's decision (Request 25) |
+
+The track order names the animals only when a camera's file has one track per animal. When it has another number, none of its tracks is assigned, and each goes beside the animals' containers as `PoseEstimation_<label>_track<k>`, cut to the span from its first to its last frame. The run report names the camera. One file of the deposit is like that: camera `21372316` of MouseDyad-10M session `20250904_140306`, whose 2D broke into 12 tracks. All 444 proofread SLAP-2M files have exactly the 3D's tracks.
+
+### Values, units and time
+
+- Every pose value, score and calibration number is float64, as in its source file. The `ndx-pose` schema names float32, which HDMF treats as a minimum. Missing points stay NaN.
+- 2D is in pixels, with (0, 0) at the centre of the top-left pixel, as SLEAP stores points. MouseDyad-10M 3D is in metres in the lab's arena frame. SLAP-2M 3D is in millimetres, once in the arena frame and once in the calibration frame.
+- SLEAP's point score is the `confidence` of each 2D series, stored as SLEAP wrote it. It exceeds 1 for some points, up to 1.36 in the sessions checked. It is 0 for a node SLEAP did not place and NaN in a frame without the animal.
+- Every series starts at 0 and runs at the session's frame rate, so frame `k` of every camera and of the 3D is at `k / rate`. The rate is `recording_frame_rate` of the 3D file in MouseDyad-10M and the videos' shared `VideoFrameRate` in SLAP-2M. A track that is not an animal's starts at its own first frame.
+- MouseDyad-10M cameras differ by a few frames, and the 3D has as many frames as the shortest one. Each series keeps its own length.
+- The rotation of each `CalibratedCamera` is the calibration's Rodrigues vector as a matrix. The conversion uses NumPy and agrees with OpenCV's `Rodrigues` to 4e-16 on the 13 cameras of two real sessions.
+
+### What is provisional in the file
+
+Each of these is marked `PROVISIONAL` in the description it affects, with its question number. `general/notes` of every file points to [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md).
+
+- The timezone of `session_start_time`, `America/New_York` (Q9).
+- The assignment of 2D tracks to animals (Q10, Q16).
+- MouseDyad-10M: the calibration's world frame is not the arena frame of the 3D, and the deposit states neither the transform nor the unit of the translation (Q15). The cameras' extrinsics cannot be used to project this 3D into the videos.
+- `source_software` of the 3D is "LUC3D", the project that released the data. The preprint names no triangulation tool (Q11).
+- SLAP-2M: how the scores of the reprojection files are computed (Q17).
+
+### How it is stored
+
+- A series of 1,024 frames or more is cut into chunks of 16,384 frames and gzipped, with the shuffle filter. A shorter one is one contiguous block, since HDF5's index of a chunked dataset is larger than what compression saves on it.
+- The big arrays are written last (`DeferredArray`), and HDF5's metadata is allocated in blocks of 1 MiB. Everything a reader needs to list the file then sits at its start. Listing the 335 MB file of a real MouseDyad-10M session reads 1.8 MB from its first megabytes. With HDF5's defaults the same listing touched 91 MB scattered through the file.
+- The NWB is written under a temporary name and moved into place, so a failed write leaves no partial file. It is written before `scans.tsv`, whose presence marks the session as converted.
+- NWB mints random object IDs and HDF5 bytes differ between library versions, so a rerun does not reproduce the file byte for byte. The tests compare an outline of each file instead (`tests/nwb_summary.py`).
+
+### Checked on real files
+
+Five real sessions were converted and each NWB compared with the lab's files, array by array: 328 million values, all identical and all float64. They are MouseDyad-10M `20250827_141755` and `20250904_140306`, and SLAP-2M `10192022175658`, `10072022142111` and `10072022145420`.
+
+- A `.slp` holds the same points and scores as its analysis file, bit for bit, for the MouseDyad-10M predictions, the SLAP-2M proofread files and the SLAP-2M reprojection files. This is why the `.slp` files are not read.
+- A camera's own reprojection file repeats `reprojections.h5` to within 1.2e-13 pixels, a rounding difference. It leaves out a few points that `reprojections.h5` has, all outside the image where checked, and scores every point. The NWB takes the points from `reprojections.h5` and the scores from the camera's file. A difference above 1e-6 pixels is reported.
+- `aligned_points3d.h5` is `R (p - t)` of `points3d.h5`, with `R` and `t` from `alignment.toml`. The converter checks this per session and says so in the series' `reference_frame`, or reports the session.
+- `sleap-io`'s whole-file array is float32, while the side-camera files hold float64. The converter reads them instance by instance, which keeps float64.
+
+### The side cameras make some files heavy
+
+The side-camera model leaves many short tracks: 67 per camera file at the median, up to 690, and half of them 12 frames or shorter. With one `PoseEstimation` per track, as approved, the busiest session (`10072022145420`, 1,346 side tracks) holds 24,002 groups and 91,603 datasets. Its file is 371 MB, of which 88 MB is HDF5 overhead. `pynwb` takes 130 s to open it, and NWB Inspector 313 s to check it. A session with 40 side tracks opens in 5 s, and a MouseDyad-10M session in 1 s. NWB Inspector's orientation check also flags every track of one or two frames, since it expects time to be the longest axis: 3,120 messages for that session, none of them an error. Q18 in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md) puts the alternative to the requester.
 
 ## Tables from the lab
 
@@ -139,11 +225,11 @@ Metadata shared by many files is written once, at the root of their dataset. By 
 | `rawbids/video.json` | What every video shares: `StartTime`, the camera make and model, `Synchronization` and (SLAP-2M) `SourceEncoding`. The last two are not part of BIDS and say so. |
 | each video's own `.json` | The BEP047 media fields measured with `ffprobe`, the camera serial number or position, `SourceFile`, `SourceTimestamp` (the timestamp in that file's name) and the camera's `CameraCalibration` block. |
 | `rawbids/scans.json`, `rawbids/sessions.json` | The columns of every `scans.tsv` and every `sessions.tsv`. |
-| one per kind at the derivative's root, such as `desc-arena_pose.json` | The kind's description, `Units` and the skeleton. All calibration files share `calibration.json`, since BIDS allows one applicable sidecar per directory level. |
+| `calibration.json` at the derivative's root | What each kind of calibration file is. All calibration files share it, since BIDS allows one applicable sidecar per directory level. |
 
 The ffprobe fields stay per video. They measure each file, and a converter that sees one session at a time cannot know they agree across the dataset, although on the real data most of them do.
 
-Derivative files have no sidecar of their own. What varies between them is already in the raw dataset: each session's frame rate in its video sidecars, and its source folder and (MouseDyad-10M) track names in `sessions.tsv`.
+The calibration files have no sidecar of their own, and the NWB file describes itself. What varies between sessions is also in the raw dataset: each session's frame rate in its video sidecars, and its source folder and (MouseDyad-10M) track names in `sessions.tsv`.
 
 `StartTime` is 0 for every camera. BEP047 requires the field whenever the `recording` entity is used. The cameras are stated to be synchronized, and no file in the deposit carries per-frame timestamps or per-camera offsets.
 
@@ -167,15 +253,17 @@ python3 code/convert_luc3d_to_bids.py \
 | `--tables` | The lab tables the config names. Beside the config by default. |
 | `--results` | Write the sessions left unconverted as `{"pending": {...}, "failed": {...}}` |
 
-Sessions convert in parallel. Per-session memory is small, since the converter reads HDF5 shapes and metadata and never loads pose arrays or decodes video.
+Sessions convert in parallel, but write their NWB files one at a time. h5py serializes every HDF5 call, so writing side by side gains nothing, and taking turns keeps one session's pose in memory at a time. The converter peaks at about 1.8 GB for a MouseDyad-10M session of 180,000 frames, and at as much for the busiest SLAP-2M session. A real MouseDyad-10M session converts in about 25 s and a SLAP-2M session in 10 to 140 s, apart from copying the videos. No video is decoded.
 
-A session is skipped when its `scans.tsv` exists, which is written last. A MouseDyad-10M session without its 3D file is reported as pending, because that file is the only source of the animal pair. A session whose camera folders do not match its calibration file fails.
+A session is skipped when its `scans.tsv` exists, which is written last, after the NWB. A MouseDyad-10M session without its 3D file is reported as pending, because that file is the only source of the animal pair. A session whose camera folders do not match its calibration file fails, and so does one whose NWB cannot be written.
 
 `participants.tsv` and each `sessions.tsv` are merged by key, so a run that converts only new sessions keeps the rows of earlier runs.
 
 ## Validation
 
-CI checks this on every change. `tests/test_bids_validity.py` runs the BIDS validator on the study root, `sourcedata/rawbids/` and the derivative, each from its own root, and fails on any error. It reads the BEP047 schema from the preview build of the proposal's pull request, the way `bids-examples` does for proposals in development:
+### BIDS
+
+CI checks this on every change. `tests/test_bids_validity.py` runs the BIDS validator on the study root, `sourcedata/rawbids/` and the derivative, each from its own root, and fails on any error. An empty file stands in at each NWB path, since the committed tree holds the outline of each NWB file, not the file. It reads the BEP047 schema from the preview build of the proposal's pull request, the way `bids-examples` does for proposals in development:
 
 ```
 https://bids-specification--2231.org.readthedocs.build/en/2231/schema.json
@@ -197,6 +285,21 @@ Checked on 2026-12-02 with validator 3.0.2 and the schema built from BEP047 PR h
 | study root | No errors. The same warning. |
 | `derivatives/pipeline-luc3d/` | No errors. Its `.bidsignore` lists `/models`, `/mouse_skeleton.toml`, `*_pose.*` and `*_calibration.*`, which BIDS has no rule for. Without it every such file is `NOT_INCLUDED`, whatever it is named and whether or not it sits in a `beh/` folder. It now also lists `/calibration.json`, the shared calibration sidecar. |
 
-The `.bidsignore` exists only at the derivative's root. The study root and `sourcedata/rawbids/` need none. This follows the OpenNeuroDerivatives datasets, which pair a derivative `dataset_description.json` with a `.bidsignore` for their out-of-schema files.
+The derivative's `.bidsignore` now also lists `*.nwb`. Checked on 2026-12-13 with validator 3.1.1 and its built-in schema, which is enough for the derivative, since it holds no BEP047 file: no errors with the line, and `NOT_INCLUDED` for each NWB file without it. It keeps `*_pose.*` for the native pose files that stay on the archive until dispatch deletes them (see `retired` in `dispatch/sessions.json`).
 
-DANDI's own validation of the upload is still untested. See Q12 in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md).
+The derivative's `.bidsignore` follows the OpenNeuroDerivatives datasets, which pair a derivative `dataset_description.json` with a `.bidsignore` for their out-of-schema files. The study root has one too, listing `dandiset.yaml`, the file `dandi upload` needs at the dandiset root. Without it `dandi validate` reports that file as `BIDS.NOT_INCLUDED`. `sourcedata/rawbids/` needs none.
+
+### NWB and DANDI
+
+`tests/test_nwb.py` validates each mock NWB file with `pynwb` and inspects it with NWB Inspector under DANDI's configuration, on every change.
+
+Checked on 2026-12-13 on five real sessions converted from `000641`, with `pynwb` 4.2.0, `ndx-pose` 0.4.0, NWB Inspector 0.7.2 and `dandi` 0.85.0:
+
+| Check | Result |
+| --- | --- |
+| `pynwb.validate` | No errors in any of the five files. |
+| NWB Inspector, DANDI configuration | Nothing for the two MouseDyad-10M files. For the three SLAP-2M files only `check_data_orientation`, a best-practice warning on side-camera tracks of one or two frames (see "The side cameras make some files heavy"). |
+| `dandi validate` on each study root, with a `dandiset.yaml` in place | "No errors found" for both studies. The BIDS part passes, the NWB files are inspected, and the same orientation warnings are listed for SLAP-2M. It took 5 s for the two MouseDyad-10M sessions and 8 min for the three SLAP-2M sessions. |
+| External video links | Each `external_file` resolves from the NWB to the video in `sourcedata/rawbids/`, four levels up. NWB Inspector checks this and flags nothing. |
+
+Not checked from the build sandbox: opening a file in Neurosift, and the upload itself. The plan gates the batch on the first. `MultiCameraPoseEstimation` is new in `ndx-pose` 0.4.0, and whether Neurosift has a view for it is for the requester to see. Its series are standard `SpatialSeries` either way. See Q12 in [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md).

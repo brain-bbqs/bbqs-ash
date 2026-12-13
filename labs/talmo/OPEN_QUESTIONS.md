@@ -1,6 +1,6 @@
 # Open questions
 
-The questions this conversion still depends on, and where their answers land. Numbers match the conversion plan in [`prompts/conversion-plan.md`](prompts/conversion-plan.md), so they stay citable from follow-up PRs, commit messages and the `PROVISIONAL` comments in `code/config.yaml`. Q11 to Q14 were added after the plan.
+The questions this conversion still depends on, and where their answers land. Numbers match the conversion plan in [`prompts/conversion-plan.md`](prompts/conversion-plan.md), so they stay citable from follow-up PRs, commit messages, the `PROVISIONAL` comments in `code/config.yaml` and the descriptions inside the NWB files, whose `general/notes` point here. Q11 to Q14 were added after the plan, Q15 and Q16 with the NWB plan, and Q17 and Q18 while it was built.
 
 The metadata the lab still owes is also tracked in [issue 66](https://github.com/brain-bbqs/bbqs-ash/issues/66).
 
@@ -12,13 +12,15 @@ When a question is answered, quote the answer into `prompts/initial.md` as a new
 | --- | --- | --- | --- |
 | [Q6](#q6-camera-timing-in-slap-2m) | Are the SLAP-2M cameras hardware-triggered? | Implemented as assumed, unconfirmed | `StartTime` of SLAP-2M videos |
 | [Q8](#q8-three-stray-analysis-files) | What are the three `.slpanalysis.h5` files? | Implemented as proposed, unconfirmed | Three files left out |
-| [Q9](#q9-metadata-nobody-supplied) | Timezone, `experimental_code`, acquisition software | Waiting on the lab | Complete acquisition metadata |
-| [Q10](#q10-2d-track-identity) | Which 2D track is which mouse in MouseDyad-10M? | Waiting on the lab | Per-animal use of the 2D files |
+| [Q9](#q9-metadata-nobody-supplied) | Timezone, `experimental_code`, acquisition software | Waiting on the lab | Complete acquisition metadata, and the NWB session start |
+| [Q10](#q10-2d-track-identity) | Which 2D track is which mouse in MouseDyad-10M? | Assumed in the NWB, waiting on the lab | Per-animal grouping of the MouseDyad-10M 2D |
 | [Q11](#q11-triangulation-tool) | Which tool made the 3D? | Waiting on the lab | `GeneratedBy` of the derivative dataset |
 | [Q14](#q14-per-animal-metadata) | SLAP-2M sex per session, and CD-1 versus BALB/c among white mice | Placeholders in the output, waiting on the lab | A complete per-animal record |
 | [Q15](#q15-mousedyad-10m-calibration-frame) | MouseDyad-10M calibration units, and the transform to the 3D's arena frame | Waiting on the lab | Relating the NWB cameras to the 3D |
-| [Q16](#q16-slap-2m-track-correspondence) | Is SLAP-2M track `t` the same animal in every camera and in the 3D? | Assumed in the NWB plan, unconfirmed | Per-animal grouping of the SLAP-2M NWB |
-| [Q12](#q12-dandi-upload-not-yet-tried) | DANDI upload behavior | Deferred to the first real run | Upload |
+| [Q16](#q16-slap-2m-track-correspondence) | Is SLAP-2M track `t` the same animal in every camera and in the 3D? | Assumed in the NWB, unconfirmed | Per-animal grouping of the SLAP-2M NWB |
+| [Q17](#q17-scores-of-the-slap-2m-reprojection-files) | How are the scores of the SLAP-2M reprojection files computed? | Waiting on the lab | The `confidence_definition` of the reprojection series |
+| [Q18](#q18-side-camera-tracks-in-the-nwb) | One NWB container per SLAP-2M side-camera track, or a few per camera? | Implemented as approved, for the requester to decide | How fast the busiest SLAP-2M files open |
+| [Q12](#q12-dandi-upload-not-yet-tried) | DANDI upload behavior | `dandi validate` passes, upload deferred to the first real run | Upload |
 
 ## Waiting on the lab or the preprint
 
@@ -29,13 +31,15 @@ The preprint (Request 10) answered most of this. Authors, funding, ethics approv
 - **Resolved:** the license. The requester chose CC-BY 4.0, the preprint's license, for the BIDS `License` and the dandisets alike (Request 21). The dataset cards say MIT, which the archive does not offer.
 - **Still open:** the timezone of the timestamps. The meaning of `experimental_code` (`ACL2MSFSd/e/m/p`). Which acquisition software (SpinView or campy) recorded which collection.
 - **Ask the lab:** those three.
+- **Current handling of the timezone:** NWB requires one on the session start. `nwb.timezone` in `code/config.yaml` is `America/New_York`, marked `PROVISIONAL`, and `general/notes` of every NWB file says so. Both collections were recorded at Princeton.
 
 ### Q10. 2D track identity
 
 The 3D files name their tracks by animal. The 2D files say `track_0` and `track_1`.
 
 - **Ask the lab:** is 2D `track_0` always the male, as in the 3D?
-- **Current handling:** the derivative's `desc-predictions_pose.json` states that the order is unconfirmed.
+- **Current handling:** the NWB puts 2D track 0 in the male's container and track 1 in the female's, as the dataset card says, and each such `PoseEstimation` says the order is `PROVISIONAL`. A camera whose file has another number of tracks has none assigned. That is one file of the deposit, camera `21372316` of session `20250904_140306`, with 12 tracks.
+- **Where it lands:** `nwb.pose_2d.description` in `code/config.yaml`.
 
 ### Q11. Triangulation tool
 
@@ -62,17 +66,41 @@ The lab answered most of this on 2026-12-09 (Request 17).
 
 Added with the NWB plan ([`prompts/nwb-plan.md`](prompts/nwb-plan.md)). Each session's calibration gives camera translations of about -4.5, 0.6 and -9.3, in units the deposit does not state. The 3D is in metres, translated and rotated into an arena frame, and the transform from the calibration frame is not in the deposit.
 
+- **Checked:** the other cameras' translations run to several hundred. The board file of each calibration gives `square_length = 24` and `marker_length = 18.75` without a unit, and an anipose calibration is in the unit of the board's square length. That points to millimetres, as in SLAP-2M, but the deposit does not say so.
 - **Ask the lab:** the unit of the calibration, and the rotation and translation that took the 3D into the arena frame.
 - **Current handling:** the NWB stores each camera's calibration as given, and says its extrinsics are in a frame the 3D is not.
-- **Where it lands:** the NWB's camera descriptions and the 3D series' `reference_frame`, or the transform itself if the lab supplies it.
+- **Where it lands:** `nwb.pose_3d.calibration_note` and `reference_frame` in `code/config.yaml`, which the NWB's camera descriptions and 3D series quote, or the transform itself if the lab supplies it.
 
 ### Q16. SLAP-2M track correspondence
 
 Added with the NWB plan. The proofread 2D of each camera and the 3D number their tracks `0` to `n-1`. Nothing in the files says that track `t` is one animal throughout.
 
+- **Checked:** every one of the 444 proofread files has exactly as many tracks and frames as its session's 3D.
 - **Ask the lab:** is proofread 2D track `t` in every camera the same mouse as 3D track `t`?
-- **Current handling:** the NWB plan assumes so, since the 3D was triangulated from the proofread 2D, and groups each animal's 3D and 2D by track number.
-- **Where it lands:** the NWB's per-animal containers.
+- **Current handling:** the NWB assumes so, since the 3D was triangulated from the proofread 2D, and groups each animal's 3D and 2D by track number. Each such `PoseEstimation` says the correspondence is `PROVISIONAL`.
+- **Where it lands:** `nwb.pose_2d.description` in `code/config.yaml`, and the NWB's per-animal containers.
+
+### Q17. Scores of the SLAP-2M reprojection files
+
+Added while the NWB was built. Each camera folder holds a reprojection file of its own, `*.reprojections.slp` with its `.slp.h5` export, beside the session's `reprojections.h5`. Its points repeat `reprojections.h5` to within rounding. It also holds a point score and an instance score for every reprojected point, which nothing in the deposit explains.
+
+- **Checked, on two sessions:** the point score is 0.5 wherever the camera has no proofread 2D point to compare with, which is everywhere for `side` and `sideL`. Otherwise it falls from 1 toward 0 as the reprojection moves away from the proofread 2D point, without following a formula that could be recovered. It is 0 where the file leaves a point out. The tracking score is 0 and the occupancy 1 throughout.
+- **Ask the lab:** how the point and instance scores of the reprojection files are computed, and by which rule a reprojected point is left out of them.
+- **Current handling:** the scores are stored as they are, the point score as the `confidence` of each reprojection series and the rest in `TrackScores_track<t>_<camera>_reprojection`. Their descriptions say the definition is not documented.
+- **Where it lands:** `REPROJECTION_CONFIDENCE` in `code/convert_luc3d_to_bids.py`.
+
+## For the requester
+
+### Q18. Side-camera tracks in the NWB
+
+Added while the NWB was built. The approved plan gives each `side` and `sideL` track its own `PoseEstimation`, since a track there is a fragment and not an animal (Request 25). The side-camera model leaves far more tracks than the plan had counted.
+
+- **Measured, on all 148 side-camera files:** 16,898 tracks in total. A file has 67 at the median and up to 690, and half of its tracks are 12 frames or shorter.
+- **What that costs, in the busiest session, `10072022145420`, with 1,346 side tracks:** the NWB holds 24,002 groups and 91,603 datasets. It is 371 MB, of which 88 MB is HDF5 overhead. `pynwb` takes 130 s to open it, `pynwb` validation 193 s and NWB Inspector 313 s. A remote reader must fetch 124 MB to list it. NWB Inspector's orientation check flags every track of one or two frames, 3,120 warnings, none an error. A session with 40 side tracks opens in 5 s and lists in 10 MB. A MouseDyad-10M session, with no side cameras, opens in 1 s and lists in 2 MB.
+- **Nothing fails.** All five real sessions tried pass `pynwb` validation and `dandi validate`.
+- **The alternative:** a few containers per side camera instead of one per track. Tracks that do not overlap in time share a container, one after another, and a column beside the scores says which track holds each frame. Every point, score and track number stays. In the three sessions checked, a camera then needs as many containers as the session has animals, so the busiest session would hold eight side-camera containers instead of 1,346. A track would then be a stretch of a series, not a container of its own.
+- **Current handling:** as approved, one `PoseEstimation_<camera>_track<k>` per track.
+- **Where it lands:** `add_loose_tracks` in `code/convert_luc3d_to_bids.py`, the mapping in [`prompts/nwb-plan.md`](prompts/nwb-plan.md) and the fixtures.
 
 ## Implemented, unconfirmed
 
@@ -96,7 +124,9 @@ SLAP-2M sessions `10212022175626` (top, topL) and `10212022181154` (back) each h
 
 The BIDS validator has been run (Request 8, results in [`code/README.md`](code/README.md)). The study root, `sourcedata/rawbids/` and the derivative each validate without errors from their own roots. The derivative relies on the `.bidsignore` at its root.
 
-- Whether `dandi upload` accepts a study dataset with these derivatives is unknown. Both projects are registered with the default `upload_validation`, so a refused upload fails the run visibly. Switching to `ignore` is the requester's call.
+- `dandi validate` (0.85.0) was run on 2026-12-13 on both studies as converted from five real sessions, each with a `dandiset.yaml` at its root. It reports no errors: the BIDS part passes and the NWB files are inspected. The study root's `.bidsignore` lists `dandiset.yaml`, which `dandi validate` otherwise reports as not part of BIDS.
+- The upload itself could not be tried from the build sandbox. Both projects are registered with the default `upload_validation`, so a refused upload fails the run visibly. Switching to `ignore` is the requester's call.
+- Opening a converted session in Neurosift, which the NWB plan gates the batch on, is also still to do.
 
 ## Resolved
 
