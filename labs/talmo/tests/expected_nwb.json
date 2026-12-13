@@ -131,7 +131,7 @@
         "containers": {
           "MultiCameraPoseEstimation_164332": {
             "type": "MultiCameraPoseEstimation",
-            "description": "3D pose of the female mouse 164332, track 164332_1 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 0 of the session's 1 cameras. A camera whose 2D tracks are not assigned to an animal has them beside this container.",
+            "description": "3D pose of the female mouse 164332, track 164332_1 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 0 of the session's 1 cameras. A camera whose 2D tracks are not assigned to an animal has them in slots beside this container.",
             "skeleton": "mouse",
             "source_software": "LUC3D",
             "series": {
@@ -159,7 +159,7 @@
           },
           "MultiCameraPoseEstimation_181321": {
             "type": "MultiCameraPoseEstimation",
-            "description": "3D pose of the male mouse 181321, track 181321_0 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 0 of the session's 1 cameras. A camera whose 2D tracks are not assigned to an animal has them beside this container.",
+            "description": "3D pose of the male mouse 181321, track 181321_0 of the lab's 3D file. The preprint says the 3D was triangulated from all five cameras and smoothed over time. It does not name the tool, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index and has 5 frames. It can be a few frames shorter than a camera's 2D, since the lab trimmed it to the shortest camera. This container also holds the animal's 2D pose in 0 of the session's 1 cameras. A camera whose 2D tracks are not assigned to an animal has them in slots beside this container.",
             "skeleton": "mouse",
             "source_software": "LUC3D",
             "series": {
@@ -185,9 +185,9 @@
             },
             "pose_estimations": {}
           },
-          "PoseEstimation_21241563_track0": {
+          "PoseEstimation_21241563_slot0": {
             "type": "PoseEstimation",
-            "description": "2D track 0 of camera 21241563, over frames 0 to 1 of the video. The camera's file holds 3 tracks for 2 animals, so its tracks are not assigned to an animal and sit beside the animals' containers. Its series start at the track's first frame and are NaN where the track has no point.",
+            "description": "Slot 0 of the 2D tracks of camera 21241563, aligned to the video by frame index. The camera's file does not hold one track for each of the session's 2 animals, so none of its tracks is assigned to an animal. The file holds 3 tracks, and the largest number alive at once is 2, counting a track from its first to its last frame. That is the number of slots. A track takes the lowest slot that is free at its first frame and keeps it to its last, so a slot is not an animal. This slot holds 2 tracks, one after another. The last column of TrackScores_slot0_21241563 gives the number of the track that holds each frame. The series are NaN where the slot holds no track, or its track has no point.",
             "device": "camera_21241563",
             "source_video": "video_21241563",
             "skeleton": "mouse",
@@ -200,9 +200,9 @@
                 "Nose",
                 "TTI"
               ],
-              "description": "{node} of 2D track 0 of camera 21241563, in pixels.",
+              "description": "{node} of the 2D track in slot 0 of camera 21241563, in pixels.",
               "shape": [
-                2,
+                5,
                 2
               ],
               "dtype": "float64",
@@ -212,20 +212,20 @@
               "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
               "rate": 150.1054,
               "starting_time": 0.0,
-              "data_sha256": "5a18f0bf23b883681b5943c47f4e3def3b4f212861a346e4cb46e1af67f0d07c",
+              "data_sha256": "fcfe5eec36748a9e2506df290b7bc3e0f2da2f298d581351537ee8538be94d01",
               "confidence": {
                 "shape": [
-                  2
+                  5
                 ],
                 "dtype": "float64",
                 "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
-                "sha256": "39fb78db2c7cc9af935cc6cb1b89c939e50254c5e3b1d0d8d172ef7489243b64"
+                "sha256": "cf8d640f22b4bfa5f2f6db22c4a40f55d59fe582e95568882fffaeae264b6950"
               }
             }
           },
-          "PoseEstimation_21241563_track1": {
+          "PoseEstimation_21241563_slot1": {
             "type": "PoseEstimation",
-            "description": "2D track 1 of camera 21241563, over frames 0 to 4 of the video. The camera's file holds 3 tracks for 2 animals, so its tracks are not assigned to an animal and sit beside the animals' containers. Its series start at the track's first frame and are NaN where the track has no point.",
+            "description": "Slot 1 of the 2D tracks of camera 21241563, aligned to the video by frame index. The camera's file does not hold one track for each of the session's 2 animals, so none of its tracks is assigned to an animal. The file holds 3 tracks, and the largest number alive at once is 2, counting a track from its first to its last frame. That is the number of slots. A track takes the lowest slot that is free at its first frame and keeps it to its last, so a slot is not an animal. This slot holds 1 track. The last column of TrackScores_slot1_21241563 gives the number of the track that holds each frame. The series are NaN where the slot holds no track, or its track has no point.",
             "device": "camera_21241563",
             "source_video": "video_21241563",
             "skeleton": "mouse",
@@ -238,7 +238,7 @@
                 "Nose",
                 "TTI"
               ],
-              "description": "{node} of 2D track 1 of camera 21241563, in pixels.",
+              "description": "{node} of the 2D track in slot 1 of camera 21241563, in pixels.",
               "shape": [
                 5,
                 2
@@ -258,44 +258,6 @@
                 "dtype": "float64",
                 "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
                 "sha256": "1415e81e07247b317b5780cf09390e1460ca5677ee42e08e18f38cc4fbcccba2"
-              }
-            }
-          },
-          "PoseEstimation_21241563_track2": {
-            "type": "PoseEstimation",
-            "description": "2D track 2 of camera 21241563, over frames 2 to 4 of the video. The camera's file holds 3 tracks for 2 animals, so its tracks are not assigned to an animal and sit beside the animals' containers. Its series start at the track's first frame and are NaN where the track has no point.",
-            "device": "camera_21241563",
-            "source_video": "video_21241563",
-            "skeleton": "mouse",
-            "source_software": "SLEAP",
-            "source_software_version": "1.3.3",
-            "scorer": "250505_195550.centroid_N=39644 and 250505_195550.centered_instance_N=39644",
-            "series": {
-              "names": [
-                "Head",
-                "Nose",
-                "TTI"
-              ],
-              "description": "{node} of 2D track 2 of camera 21241563, in pixels.",
-              "shape": [
-                3,
-                2
-              ],
-              "dtype": "float64",
-              "chunks": null,
-              "compression": null,
-              "unit": "pixels",
-              "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
-              "rate": 150.1054,
-              "starting_time": 0.01332397102302782,
-              "data_sha256": "72cd647ef4c225e37eb60cf56df15cf2ef342ad6158c6fbcfeb3c22e8027dacb",
-              "confidence": {
-                "shape": [
-                  3
-                ],
-                "dtype": "float64",
-                "definition": "SLEAP's score of each predicted point, stored as SLEAP wrote it, without rescaling. It can exceed 1. It is 0 for a node SLEAP did not place in a frame where the track has an instance, and NaN in a frame where the track has none.",
-                "sha256": "9d9cb09f3fa7cc2c4458567d16f5689c7b726544ea217db1f295ef03c6f9a0c5"
               }
             }
           },
@@ -321,24 +283,9 @@
               }
             }
           },
-          "TrackScores_track0_21241563": {
+          "TrackScores_slot0_21241563": {
             "type": "TimeSeries",
-            "description": "Per-frame scores of 2D track 0 of camera 21241563, over frames 0 to 1 of the video. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
-            "unit": "a.u.",
-            "rate": 150.1054,
-            "starting_time": 0.0,
-            "chunks": null,
-            "compression": null,
-            "shape": [
-              2,
-              3
-            ],
-            "dtype": "float64",
-            "sha256": "6eeac763830b235d353d3136f758380679fd8130b338b99608a1207a57dfac55"
-          },
-          "TrackScores_track1_21241563": {
-            "type": "TimeSeries",
-            "description": "Per-frame scores of 2D track 1 of camera 21241563, over frames 0 to 4 of the video. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "description": "Per-frame values of slot 0 of the 2D tracks of camera 21241563. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported. Column 3 is the number of the track that holds the frame, counted from 0 in the order of the camera's file. Every column is NaN in a frame where the slot holds no track.",
             "unit": "a.u.",
             "rate": 150.1054,
             "starting_time": 0.0,
@@ -346,25 +293,25 @@
             "compression": null,
             "shape": [
               5,
-              3
+              4
             ],
             "dtype": "float64",
-            "sha256": "ac4d6edce587e8ffbef56f2df96c865c3fba9b42679360dfcf8df045112f846e"
+            "sha256": "43a37cef8d4bac3881344fe2837ae2c7dc418eaa61844f22e8c58215791db56c"
           },
-          "TrackScores_track2_21241563": {
+          "TrackScores_slot1_21241563": {
             "type": "TimeSeries",
-            "description": "Per-frame scores of 2D track 2 of camera 21241563, over frames 2 to 4 of the video. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported.",
+            "description": "Per-frame values of slot 1 of the 2D tracks of camera 21241563. Columns: 0 is SLEAP's instance score, 1 is SLEAP's tracking score, and 2 is the track occupancy, which is 1 in a frame where the track has an instance and 0 where it has none. Both scores are NaN where the occupancy is 0. These are the instance_scores, tracking_scores and track_occupancy of the analysis file SLEAP exported. Column 3 is the number of the track that holds the frame, counted from 0 in the order of the camera's file. Every column is NaN in a frame where the slot holds no track.",
             "unit": "a.u.",
             "rate": 150.1054,
-            "starting_time": 0.01332397102302782,
+            "starting_time": 0.0,
             "chunks": null,
             "compression": null,
             "shape": [
-              3,
-              3
+              5,
+              4
             ],
             "dtype": "float64",
-            "sha256": "494d784f3aecec444dd099a042ceec2c19c2b6a44bdb051d410db84a326a998f"
+            "sha256": "217da7cbbeb7fe21628f96718abdac8c6ffd1f57f75354b2c92b5d23f372110c"
           }
         }
       }
@@ -1088,7 +1035,7 @@
         }
       },
       "behavior": {
-        "description": "Pose of each animal and the tracks of the side cameras. A MultiCameraPoseEstimation per animal holds its 3D pose in the arena frame and, per camera, its proofread 2D pose and the reprojection of its 3D pose. A second one per animal holds its 3D pose in the calibration frame. PoseEstimation containers hold the side-camera tracks. TrackScores series hold the per-frame scores of each track.",
+        "description": "Pose of each animal and the tracks of the side cameras. A MultiCameraPoseEstimation per animal holds its 3D pose in the arena frame and, per camera, its proofread 2D pose and the reprojection of its 3D pose. A second one per animal holds its 3D pose in the calibration frame. The PoseEstimation containers named slot hold the tracks of the side cameras, several tracks one after another in each. TrackScores series hold the per-frame scores of each track, and for a slot the number of the track it holds.",
         "containers": {
           "ArenaLandmarks": {
             "type": "DynamicTable",
@@ -1122,7 +1069,7 @@
           },
           "MultiCameraPoseEstimation_track0": {
             "type": "MultiCameraPoseEstimation",
-            "description": "3D pose of the mouse of 3D track 0 in the arena frame. The preprint says the 3D was manually proofread. It does not name the tool that triangulated it, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index. This container also holds the animal's 2D pose in 1 of the session's 2 cameras. A camera whose 2D tracks are not assigned to an animal has them beside this container. The side cameras have no proofread 2D. This container also holds the reprojection of the 3D pose into each camera, as PoseEstimation_<camera>_reprojection.",
+            "description": "3D pose of the mouse of 3D track 0 in the arena frame. The preprint says the 3D was manually proofread. It does not name the tool that triangulated it, so source_software names the LUC3D project that released the data (Q11). The 3D is aligned to the videos by frame index. This container also holds the animal's 2D pose in 1 of the session's 2 cameras. A camera whose 2D tracks are not assigned to an animal has them in slots beside this container. The side cameras have no proofread 2D. This container also holds the reprojection of the 3D pose into each camera, as PoseEstimation_<camera>_reprojection.",
             "skeleton": "mouse",
             "source_software": "LUC3D",
             "series": {
@@ -1291,9 +1238,9 @@
             },
             "pose_estimations": {}
           },
-          "PoseEstimation_side_track0": {
+          "PoseEstimation_side_slot0": {
             "type": "PoseEstimation",
-            "description": "2D track 0 of camera side, over frames 0 to 2 of the video. It comes from a separate bottom-up model for the side cameras, is not proofread, and is not used by the 3D pose. A track here is a fragment the tracker followed, not an animal, so it sits beside the animals' containers and its number means nothing in another camera. Its series start at the track's first frame and are NaN where the track has no point.",
+            "description": "Slot 0 of the 2D tracks of camera side, aligned to the video by frame index. The 2D tracks of this camera come from a separate bottom-up model for the side cameras. They are not proofread and not used by the 3D pose. A track here is a fragment the tracker followed, not an animal, and its number means nothing in another camera. The file holds 2 tracks, and the largest number alive at once is 1, counting a track from its first to its last frame. That is the number of slots. A track takes the lowest slot that is free at its first frame and keeps it to its last, so a slot is not an animal. This slot holds 2 tracks, one after another. The last column of TrackScores_slot0_side gives the number of the track that holds each frame. The series are NaN where the slot holds no track, or its track has no point.",
             "device": "camera_side",
             "source_video": "video_side",
             "skeleton": "mouse",
@@ -1306,9 +1253,9 @@
                 "Nose",
                 "TTI"
               ],
-              "description": "{node} of 2D track 0 of camera side, in pixels.",
+              "description": "{node} of the 2D track in slot 0 of camera side, in pixels.",
               "shape": [
-                3,
+                5,
                 2
               ],
               "dtype": "float64",
@@ -1318,52 +1265,14 @@
               "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
               "rate": 30.0,
               "starting_time": 0.0,
-              "data_sha256": "cbcdfb43dccaba58b29fa8848939d9cd67939be45370e0bed9ab4ced6a4e49ce",
+              "data_sha256": "616fd1a987ac51f92b4ba02adcf49593c542a02c022de028c8bd5c1774e4a8c4",
               "confidence": {
                 "shape": [
-                  3
+                  5
                 ],
                 "dtype": "float64",
                 "definition": "The side-camera model's score of each predicted point, stored as sleap-nn wrote it, without rescaling. It can exceed 1. It is NaN where the track has no point.",
-                "sha256": "e416a5a03f73b60a2397861f278922db8887475edd88da7a34b11b9b0c51b0f3"
-              }
-            }
-          },
-          "PoseEstimation_side_track1": {
-            "type": "PoseEstimation",
-            "description": "2D track 1 of camera side, over frames 3 to 4 of the video. It comes from a separate bottom-up model for the side cameras, is not proofread, and is not used by the 3D pose. A track here is a fragment the tracker followed, not an animal, so it sits beside the animals' containers and its number means nothing in another camera. Its series start at the track's first frame and are NaN where the track has no point.",
-            "device": "camera_side",
-            "source_video": "video_side",
-            "skeleton": "mouse",
-            "source_software": "sleap-nn",
-            "source_software_version": "0.2.0",
-            "scorer": "260321_155949.bottomup.n=3558",
-            "series": {
-              "names": [
-                "Head",
-                "Nose",
-                "TTI"
-              ],
-              "description": "{node} of 2D track 1 of camera side, in pixels.",
-              "shape": [
-                2,
-                2
-              ],
-              "dtype": "float64",
-              "chunks": null,
-              "compression": null,
-              "unit": "pixels",
-              "reference_frame": "Pixel coordinates in the frames of this camera's video. x runs right and y runs down. (0, 0) is the centre of the top-left pixel, as SLEAP stores points.",
-              "rate": 30.0,
-              "starting_time": 0.1,
-              "data_sha256": "7403267b3c7bf7e0f563a26e321c2916c81bcaad863912e095fc64d4ee1707e7",
-              "confidence": {
-                "shape": [
-                  2
-                ],
-                "dtype": "float64",
-                "definition": "The side-camera model's score of each predicted point, stored as sleap-nn wrote it, without rescaling. It can exceed 1. It is NaN where the track has no point.",
-                "sha256": "3b613672aa1554584c5da2b756c0f6da578ff18e2eb7d4ee105fa278c423f0ab"
+                "sha256": "4ef5ca5af5fc53d4098e0e1731c1f2702f61c32404725e74e8aac73bc9b2465a"
               }
             }
           },
@@ -1388,6 +1297,21 @@
                 ]
               }
             }
+          },
+          "TrackScores_slot0_side": {
+            "type": "TimeSeries",
+            "description": "Per-frame values of slot 0 of the 2D tracks of camera side. Columns: 0 is the model's instance score and 1 is the tracker's tracking score, both as stored in the predictions file. Both are NaN in a frame where the track has no instance. Column 2 is the number of the track that holds the frame, counted from 0 in the order of the camera's file. Every column is NaN in a frame where the slot holds no track.",
+            "unit": "a.u.",
+            "rate": 30.0,
+            "starting_time": 0.0,
+            "chunks": null,
+            "compression": null,
+            "shape": [
+              5,
+              3
+            ],
+            "dtype": "float64",
+            "sha256": "2a76e8bfadeebe812515f141eb485188d799ebfc4a4609db87ad46d71690939e"
           },
           "TrackScores_track0_back": {
             "type": "TimeSeries",
@@ -1419,21 +1343,6 @@
             "dtype": "float64",
             "sha256": "7c64eacca4018b657c379ef9051035ab74a26aa011024a3c16f216ee32c3d33c"
           },
-          "TrackScores_track0_side": {
-            "type": "TimeSeries",
-            "description": "Per-frame scores of 2D track 0 of camera side, over frames 0 to 2 of the video. Columns: 0 is the model's instance score and 1 is the tracker's tracking score, both as stored in the predictions file. Both are NaN in a frame where the track has no instance.",
-            "unit": "a.u.",
-            "rate": 30.0,
-            "starting_time": 0.0,
-            "chunks": null,
-            "compression": null,
-            "shape": [
-              3,
-              2
-            ],
-            "dtype": "float64",
-            "sha256": "6dc45cef32356e1d1fc6adb2e5003a5c8550cf5fab150dd333deabadb5a0f7ed"
-          },
           "TrackScores_track0_side_reprojection": {
             "type": "TimeSeries",
             "description": "Per-frame scores of the reprojection of the mouse of 3D track 0 into camera side, as stored in the lab's reprojection file of this camera. The deposit does not say how the scores are computed (Q17). Columns: 0 is the instance score, 1 is the tracking score, and 2 is the track occupancy, which is 1 in a frame where the file has an instance of the track.",
@@ -1448,21 +1357,6 @@
             ],
             "dtype": "float64",
             "sha256": "67e56487405387b4b87a49a470ab4001cc6659de003ddf0956a40bc51dde6138"
-          },
-          "TrackScores_track1_side": {
-            "type": "TimeSeries",
-            "description": "Per-frame scores of 2D track 1 of camera side, over frames 3 to 4 of the video. Columns: 0 is the model's instance score and 1 is the tracker's tracking score, both as stored in the predictions file. Both are NaN in a frame where the track has no instance.",
-            "unit": "a.u.",
-            "rate": 30.0,
-            "starting_time": 0.1,
-            "chunks": null,
-            "compression": null,
-            "shape": [
-              2,
-              2
-            ],
-            "dtype": "float64",
-            "sha256": "0d0af63f9d601a7d8cde85ec7658839f2c508c65c8b56665cf301a33451ed8f1"
           }
         }
       }

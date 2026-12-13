@@ -151,22 +151,70 @@ def test_mock_points_cannot_be_held_as_float32():
     assert numpy.nanmax(source["point_scores"]) > 1
 
 
-@pytest.mark.parametrize(("track", "first", "last"), [(0, 0, 1), (1, 0, 4), (2, 2, 4)])
-def test_tracks_of_a_camera_with_more_tracks_than_animals_sit_beside_the_animals(nwb, track, first, last):
+def track_of(*, first: int, frames: int) -> conv.Track2D:
+    track = conv.Track2D(
+        points=numpy.zeros((frames, 1, 2)),
+        confidence=numpy.zeros((frames, 1)),
+        scores=numpy.zeros((frames, 2)),
+        first_frame=first,
+    )
+    return track
+
+
+@pytest.mark.parametrize(
+    ("spans", "expected"),
+    [
+        pytest.param([(0, 3), (3, 2)], [0, 0], id="a track that starts when another has ended takes its slot"),
+        pytest.param([(0, 3), (2, 2)], [0, 1], id="a track that starts in another's last frame does not"),
+        pytest.param([(0, 3), (3, 2), (1, 3)], [0, 0, 1], id="tracks are placed by first frame, not by number"),
+        pytest.param([(0, 2), (0, 2)], [0, 1], id="the lower number goes first among equal first frames"),
+        pytest.param([(0, 9), (0, 2), (5, 1)], [0, 1, 1], id="the lowest free slot is taken"),
+        pytest.param([None, (4, 1), None], [None, 0, None], id="an empty track takes none"),
+        pytest.param([], [], id="no tracks"),
+    ],
+)
+def test_assign_slots(spans, expected):
+    tracks = [None if span is None else track_of(first=span[0], frames=span[1]) for span in spans]
+
+    slots = conv.assign_slots(tracks)
+
+    assert slots == expected
+
+
+@pytest.mark.parametrize(("slot", "members"), [(0, [(0, 0, 1), (2, 3, 4)]), (1, [(1, 0, 4)])])
+def test_tracks_of_a_camera_with_more_tracks_than_animals_share_slots_beside_the_animals(nwb, slot, members):
+    """Track 2 starts after track 0 has ended, so one slot holds both. Track 1 runs beside them in another.
+
+    ``members`` gives each track of the slot with its first and last frame. No track holds frame 2 of slot 0."""
     behavior = nwb["fragmented"].processing["behavior"]
     source = read_analysis(DYAD_RAW / "20250908_152229/21241563/21241563-20250908152238.analysis.h5")
-    view = behavior[f"PoseEstimation_21241563_track{track}"]
+    view = behavior[f"PoseEstimation_21241563_slot{slot}"]
+    points = numpy.full((5, len(NODES), 2), numpy.nan)
+    confidence = numpy.full((5, len(NODES)), numpy.nan)
+    scores = numpy.full((5, 4), numpy.nan)
+    for track, first, last in members:
+        rows = slice(first, last + 1)
+        points[rows] = numpy.transpose(source["tracks"][track, :, :, rows], (2, 1, 0))
+        confidence[rows] = source["point_scores"][track, :, rows].T
+        scores[rows, 0] = source["instance_scores"][track, rows]
+        scores[rows, 1] = source["tracking_scores"][track, rows]
+        scores[rows, 2] = source["track_occupancy"][rows, track]
+        scores[rows, 3] = track
 
-    assert_view_matches(
-        view=view,
-        scores=behavior[f"TrackScores_track{track}_21241563"],
-        source=source,
-        track=track,
-        frames=slice(first, last + 1),
-    )
-    for series in view.pose_estimation_series.values():
-        assert series.starting_time == first / 150.1054
-    assert f"frames {first} to {last} of the video" in view.description
+    for index, node in enumerate(NODES):
+        series = view.pose_estimation_series[node]
+        assert same(actual=series.data[:], expected=points[:, index]), node
+        assert same(actual=series.confidence[:], expected=confidence[:, index]), node
+        assert series.starting_time == 0.0
+    assert same(actual=behavior[f"TrackScores_slot{slot}_21241563"].data[:], expected=scores)
+    assert "The file holds 3 tracks, and the largest number alive at once is 2" in view.description
+    assert f"This slot holds {'2 tracks, one after another' if slot == 0 else '1 track'}." in view.description
+    assert sorted(name for name in behavior.data_interfaces if "21241563" in name) == [
+        "PoseEstimation_21241563_slot0",
+        "PoseEstimation_21241563_slot1",
+        "TrackScores_slot0_21241563",
+        "TrackScores_slot1_21241563",
+    ]
     for animal in ("181321", "164332"):
         container = behavior[f"MultiCameraPoseEstimation_{animal}"]
         assert len(container.pose_estimations) == 0
@@ -234,45 +282,48 @@ def test_slap_calibration_frame_3d_and_landmarks(nwb):
         assert same(actual=table[name].data[:], expected=landmarks[0, 0, :, axis]), name
 
 
-@pytest.mark.parametrize(("track", "frames"), [(0, (0, 2)), (1, (3, 4))])
-def test_side_camera_tracks_keep_the_float64_of_their_file(nwb, track, frames):
-    """sleap-io's whole-file array is float32. The instances it reads hold the file's float64."""
+def test_side_camera_tracks_share_a_slot_and_keep_the_float64_of_their_file(nwb):
+    """sleap-io's whole-file array is float32. The instances it reads hold the file's float64.
+
+    Track 0 runs from frame 0 to frame 2, without an instance in frame 1. Track 1 follows in frames 3 and 4,
+    so one slot holds both."""
     behavior = nwb["slap"].processing["behavior"]
-    view = behavior[f"PoseEstimation_side_track{track}"]
-    scores = behavior[f"TrackScores_track{track}_side"]
+    view = behavior["PoseEstimation_side_slot0"]
     labels = sleap_io.load_slp(
         str(SLAP_RAW / "side/side-10072022120559-0000_h265_CRF12_denoised.mp4.predictions.slp"), open_videos=False
     )
-    instances = {
-        frame.frame_idx: instance
-        for frame in labels.labeled_frames
-        for instance in frame.instances
-        if instance.track is labels.tracks[track]
-    }
+    points = numpy.full((5, len(NODES), 2), numpy.nan)
+    confidence = numpy.full((5, len(NODES)), numpy.nan)
+    scores = numpy.full((5, 3), numpy.nan)
+    scores[0:3, 2], scores[3:5, 2] = 0, 1
+    found: dict[int, list[int]] = {0: [], 1: []}
+    for frame in labels.labeled_frames:
+        for instance in frame.instances:
+            track = 0 if instance.track is labels.tracks[0] else 1
+            found[track].append(frame.frame_idx)
+            points[frame.frame_idx] = instance.numpy()
+            confidence[frame.frame_idx] = instance.points["score"]
+            scores[frame.frame_idx, :2] = (instance.score, instance.tracking_score)
 
-    assert sorted(instances) == list(frames)
-    span = frames[-1] - frames[0] + 1
+    assert found == {0: [0, 2], 1: [3, 4]}
     for index, node in enumerate(NODES):
         series = view.pose_estimation_series[node]
-        expected = numpy.full((span, 2), numpy.nan)
-        confidence = numpy.full(span, numpy.nan)
-        for frame, instance in instances.items():
-            expected[frame - frames[0]] = instance.numpy()[index]
-            confidence[frame - frames[0]] = instance.points["score"][index]
-        assert same(actual=series.data[:], expected=expected), node
-        assert same(actual=series.confidence[:], expected=confidence), node
-        assert series.starting_time == frames[0] / 30.0
-    expected_scores = numpy.full((span, 2), numpy.nan)
-    for frame, instance in instances.items():
-        expected_scores[frame - frames[0]] = (instance.score, instance.tracking_score)
-    assert same(actual=scores.data[:], expected=expected_scores)
+        assert same(actual=series.data[:], expected=points[:, index]), node
+        assert same(actual=series.confidence[:], expected=confidence[:, index]), node
+        assert series.starting_time == 0.0
+    assert same(actual=behavior["TrackScores_slot0_side"].data[:], expected=scores)
+    assert sorted(name for name in behavior.data_interfaces if name.endswith(("_side", "_side_slot0"))) == [
+        "PoseEstimation_side_slot0",
+        "TrackScores_slot0_side",
+    ]
     assert (view.source_software, view.source_software_version) == ("sleap-nn", "0.2.0")
     assert view.scorer == "260321_155949.bottomup.n=3558"
     assert "not proofread" in view.description and "not used by the 3D pose" in view.description
+    assert "This slot holds 2 tracks, one after another." in view.description
 
 
 def test_side_camera_points_are_not_rounded_to_float32(nwb):
-    data = nwb["slap"].processing["behavior"]["PoseEstimation_side_track0"].pose_estimation_series["Nose"].data[:]
+    data = nwb["slap"].processing["behavior"]["PoseEstimation_side_slot0"].pose_estimation_series["Nose"].data[:]
 
     assert data[0, 0] == 600.6
     assert numpy.float64(numpy.float32(600.6)) != 600.6
@@ -301,11 +352,8 @@ def test_cameras_carry_their_calibration_and_link_their_video(nwb, nwb_paths, na
 
 
 @pytest.mark.parametrize("name", sorted(NWB_FILES))
-def test_nwb_validates_and_only_short_tracks_trip_the_inspector(nwb_paths, name):
-    """NWB Inspector under DANDI's configuration.
-
-    Its orientation heuristic expects time to be the longest axis, which a track of one or two frames is
-    not. Nothing else may be flagged."""
+def test_nwb_validates_and_the_inspector_flags_nothing(nwb_paths, name):
+    """NWB Inspector under DANDI's configuration."""
     errors = pynwb.validate(path=str(nwb_paths[name]))
     errors = errors[0] if isinstance(errors, tuple) else errors
     config = nwbinspector.load_config(filepath_or_keyword="dandi")
@@ -313,11 +361,7 @@ def test_nwb_validates_and_only_short_tracks_trip_the_inspector(nwb_paths, name)
     messages = list(nwbinspector.inspect_nwbfile(nwbfile_path=str(nwb_paths[name]), config=config))
 
     assert errors == []
-    assert {message.check_function_name for message in messages} <= {"check_data_orientation"}
-    with h5py.File(nwb_paths[name], "r") as file:
-        flagged = {tuple(file[f"{message.location.rstrip('/')}/data"].shape) for message in messages}
-    assert all(shape[0] < shape[1] for shape in flagged)
-    assert (len(messages) > 0) == (name == "fragmented")
+    assert [(message.check_function_name, message.location) for message in messages] == []
 
 
 def test_identifier_follows_from_dataset_and_session(nwb):
@@ -421,6 +465,31 @@ def test_reprojection_files_without_reprojections_h5_are_reported(tmp_path, caps
     with pynwb.NWBHDF5IO(str(tmp_path / "out" / NWB_FILES["slap"]), "r") as io:
         container = io.read().processing["behavior"]["MultiCameraPoseEstimation_track0"]
         assert sorted(container.pose_estimations) == ["PoseEstimation_back"]
+
+
+def test_side_camera_predictions_beyond_the_video_are_kept_and_reported(tmp_path, capsys):
+    """The slots span the video. A prediction past its last frame lengthens them, so that nothing is dropped."""
+    incoming = tmp_path / "in"
+    conv.shutil.copytree(EXAMPLE_RAW, incoming)
+    predictions = incoming / SLAP_RAW.relative_to(EXAMPLE_RAW)
+    predictions = predictions / "side/side-10072022120559-0000_h265_CRF12_denoised.mp4.predictions.slp"
+    labels = sleap_io.load_slp(str(predictions), open_videos=False)
+    labels.labeled_frames[-1].frame_idx = 7
+    sleap_io.save_slp(labels, str(predictions))
+
+    exit_code = convert(dataset="slap-2m", output=tmp_path / "out", incoming=incoming)
+
+    report = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Camera side: the 2D predictions reach frame 7, the video has 5 frames" in report
+    with pynwb.NWBHDF5IO(str(tmp_path / "out" / NWB_FILES["slap"]), "r") as io:
+        behavior = io.read().processing["behavior"]
+        nose = behavior["PoseEstimation_side_slot0"].pose_estimation_series["Nose"].data[:]
+        tracks = behavior["TrackScores_slot0_side"].data[:, 2]
+    assert nose.shape == (8, 2)
+    assert same(actual=tracks, expected=numpy.array([0, 0, 0, 1, 1, 1, 1, 1], dtype=numpy.float64))
+    assert same(actual=nose[7], expected=labels.labeled_frames[-1].instances[0].numpy()[0])
+    assert numpy.isnan(nose[4:7]).all()
 
 
 def test_slp_without_its_analysis_file_fails_the_session(tmp_path):

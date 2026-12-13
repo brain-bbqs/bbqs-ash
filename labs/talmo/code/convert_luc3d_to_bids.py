@@ -505,7 +505,7 @@ SKELETON_NAME = "mouse"
 # of the recording, not the whole series.
 CHUNK_FRAMES = 16384
 # A shorter series stays one contiguous block. The chunk index HDF5 keeps for a chunked dataset is larger
-# than what compression saves on a short one, and the SLAP-2M side cameras hold thousands of short tracks.
+# than what compression saves on a short one.
 COMPRESS_FROM_FRAMES = 1024
 # HDF5 allocates metadata in blocks of this size. With the big arrays written last (see ``DeferredArray``),
 # blocks of 1 MiB keep every object header and attribute in the first megabytes of the file.
@@ -1008,10 +1008,34 @@ def camera_view(
     return view
 
 
+def assign_slots(tracks: list[Track2D | None], /) -> list[int | None]:
+    """The slot of each track, None for a track with nothing in it.
+
+    A track takes the lowest slot that is free at its first frame and keeps it to its last. Tracks are
+    placed in the order of their first frames, the lower track number first among equals. A camera then
+    needs as many slots as it has tracks alive at once, however many tracks its file holds."""
+    spans = sorted(
+        (track.first_frame, index, track.first_frame + track.points.shape[0])
+        for index, track in enumerate(tracks)
+        if track is not None
+    )
+    free_from: list[int] = []
+    slots: list[int | None] = [None] * len(tracks)
+    for first, index, end in spans:
+        slot = next((slot for slot, free in enumerate(free_from) if free <= first), len(free_from))
+        if slot == len(free_from):
+            free_from.append(end)
+        else:
+            free_from[slot] = end
+        slots[index] = slot
+    return slots
+
+
 def add_loose_tracks(
     *,
     behavior: pynwb.ProcessingModule,
     tracks: list[Track2D | None],
+    frames: int,
     label: str,
     nodes: list[str],
     rate: float,
@@ -1022,25 +1046,49 @@ def add_loose_tracks(
     skeleton: ndx_pose.Skeleton,
     software: dict[str, str],
 ) -> None:
-    """Add a camera's tracks that are not assigned to an animal, each as its own PoseEstimation.
+    """Add a camera's tracks that are not assigned to an animal, in as few containers as hold them.
 
-    Each sits beside the animals' containers and spans its first to its last frame. A track with nothing
-    in it, given as None, has nothing to write."""
-    for index, track in enumerate(tracks):
-        if track is None:
-            continue
-        frames = f"frames {track.first_frame} to {track.first_frame + track.points.shape[0] - 1} of the video"
+    The containers are the slots of ``assign_slots``. Each sits beside the animals' containers and spans
+    ``frames`` frames from the start of the recording. The last column of a slot's scores is the number of
+    the track that holds each frame."""
+    slots = assign_slots(tracks)
+    held = [index for index, slot in enumerate(slots) if slot is not None]
+    if not held:
+        return
+    slot_count = max(slots[index] for index in held) + 1
+    frames = max(frames, *(tracks[index].first_frame + tracks[index].points.shape[0] for index in held))
+    width = tracks[held[0]].scores.shape[1]
+    empty = len(tracks) - len(held)
+    file_holds = plural(count=len(tracks), noun="track") + (f", {empty} of them empty" if empty else "")
+    for slot in range(slot_count):
+        members = [index for index in held if slots[index] == slot]
+        points = numpy.full((frames, len(nodes), 2), numpy.nan)
+        confidence = numpy.full((frames, len(nodes)), numpy.nan)
+        scores = numpy.full((frames, width + 1), numpy.nan)
+        for index in members:
+            track = tracks[index]
+            rows = slice(track.first_frame, track.first_frame + track.points.shape[0])
+            points[rows] = track.points
+            confidence[rows] = track.confidence
+            scores[rows, :width] = track.scores
+            scores[rows, width] = index
+        slot_holds = "1 track" if len(members) == 1 else f"{len(members)} tracks, one after another"
         behavior.add(
             camera_view(
-                name=f"PoseEstimation_{label}_track{index}",
-                track=track,
+                name=f"PoseEstimation_{label}_slot{slot}",
+                track=Track2D(points=points, confidence=confidence, scores=scores),
                 nodes=nodes,
                 rate=rate,
                 description=(
-                    f"2D track {index} of camera {label}, over {frames}. {why} Its series start at the track's "
-                    f"first frame and are NaN where the track has no point."
+                    f"Slot {slot} of the 2D tracks of camera {label}, aligned to the video by frame index. {why} "
+                    f"The file holds {file_holds}, and the largest number alive at once is {slot_count}, "
+                    f"counting a track from its first to its last frame. That is the number of slots. A track "
+                    f"takes the lowest slot that is free at its first frame and keeps it to its last, so a slot "
+                    f"is not an animal. This slot holds {slot_holds}. The last column of "
+                    f"TrackScores_slot{slot}_{label} gives the number of the track that holds each frame. The "
+                    f"series are NaN where the slot holds no track, or its track has no point."
                 ),
-                series_description=f"{{node}} of 2D track {index} of camera {label}, in pixels.",
+                series_description=f"{{node}} of the 2D track in slot {slot} of camera {label}, in pixels.",
                 confidence_definition=confidence_definition,
                 camera=camera,
                 skeleton=skeleton,
@@ -1049,11 +1097,14 @@ def add_loose_tracks(
         )
         behavior.add(
             score_series(
-                name=f"TrackScores_track{index}_{label}",
-                scores=track.scores,
+                name=f"TrackScores_slot{slot}_{label}",
+                scores=scores,
                 rate=rate,
-                description=f"Per-frame scores of 2D track {index} of camera {label}, over {frames}. {score_columns}",
-                first_frame=track.first_frame,
+                description=(
+                    f"Per-frame values of slot {slot} of the 2D tracks of camera {label}. {score_columns} Column "
+                    f"{width} is the number of the track that holds the frame, counted from 0 in the order of "
+                    f"the camera's file. Every column is NaN in a frame where the slot holds no track."
+                ),
             )
         )
 
@@ -1062,7 +1113,7 @@ def assigned_views(*, assigned: int, cameras: int) -> str:
     """How many cameras' 2D pose an animal's container holds, as a sentence for its description."""
     sentence = f"This container also holds the animal's 2D pose in {assigned} of the session's {cameras} cameras."
     if assigned < cameras:
-        sentence += " A camera whose 2D tracks are not assigned to an animal has them beside this container."
+        sentence += " A camera whose 2D tracks are not assigned to an animal has them in slots beside this container."
     return sentence
 
 
@@ -1088,7 +1139,7 @@ def add_camera_tracks(
     """Sort the 2D tracks of one camera's analysis file into the animals' containers.
 
     Track t is animal t only when the file has one track per animal. Otherwise none of its tracks is
-    assigned, and each goes beside the animals' containers."""
+    assigned, and they go beside the animals' containers, in slots."""
     label = recording_label(camera)
     tracks = read_analysis_tracks(path=analysis, nodes=nodes)
     frames = tracks[0].points.shape[0] if tracks else 0
@@ -1102,12 +1153,13 @@ def add_camera_tracks(
         add_loose_tracks(
             behavior=behavior,
             tracks=[trim_to_occupied(track) for track in tracks],
+            frames=frames,
             label=label,
             nodes=nodes,
             rate=rate,
             why=(
-                f"The camera's file holds {len(tracks)} tracks for {plural(count=len(who), noun='animal')}, so "
-                f"its tracks are not assigned to an animal and sit beside the animals' containers."
+                f"The camera's file does not hold one track for each of the session's "
+                f"{plural(count=len(who), noun='animal')}, so none of its tracks is assigned to an animal."
             ),
             confidence_definition=SLEAP_CONFIDENCE,
             score_columns=ANALYSIS_SCORE_COLUMNS,
@@ -1637,9 +1689,9 @@ SIDE_SCORE_COLUMNS = (
     "predictions file. Both are NaN in a frame where the track has no instance."
 )
 SIDE_WHY = (
-    "It comes from a separate bottom-up model for the side cameras, is not proofread, and is not used by "
-    "the 3D pose. A track here is a fragment the tracker followed, not an animal, so it sits beside the "
-    "animals' containers and its number means nothing in another camera."
+    "The 2D tracks of this camera come from a separate bottom-up model for the side cameras. They are not "
+    "proofread and not used by the 3D pose. A track here is a fragment the tracker followed, not an animal, "
+    "and its number means nothing in another camera."
 )
 
 
@@ -1858,8 +1910,10 @@ def write_slap_nwb(
         description=(
             "Pose of each animal and the tracks of the side cameras. A MultiCameraPoseEstimation per animal "
             "holds its 3D pose in the arena frame and, per camera, its proofread 2D pose and the reprojection "
-            "of its 3D pose. A second one per animal holds its 3D pose in the calibration frame. PoseEstimation "
-            "containers hold the side-camera tracks. TrackScores series hold the per-frame scores of each track."
+            "of its 3D pose. A second one per animal holds its 3D pose in the calibration frame. The "
+            "PoseEstimation containers named slot hold the tracks of the side cameras, several tracks one after "
+            "another in each. TrackScores series hold the per-frame scores of each track, and for a slot the "
+            "number of the track it holds."
         ),
     )
     skeleton = add_skeleton(behavior=behavior, ctx=ctx)
@@ -1980,9 +2034,18 @@ def write_slap_nwb(
 
     for camera, path in predictions.items():
         side_tracks, provenance = read_slp_tracks(path=path, nodes=nodes)
+        reach = max(
+            (track.first_frame + track.points.shape[0] for track in side_tracks if track is not None), default=0
+        )
+        if reach > videos[camera].frame_count:
+            outcome.warnings.append(
+                f"Camera {camera}: the 2D predictions reach frame {reach - 1}, the video has "
+                f"{videos[camera].frame_count} frames"
+            )
         add_loose_tracks(
             behavior=behavior,
             tracks=side_tracks,
+            frames=videos[camera].frame_count,
             label=recording_label(camera),
             nodes=nodes,
             rate=rate,

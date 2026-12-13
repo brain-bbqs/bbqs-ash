@@ -130,7 +130,8 @@ def write_slp(*, path: Path, video_name: str, tracks: list[str], provenance: dic
 def write_side_predictions(*, path: Path, video_name: str, start: float) -> None:
     """A real SLEAP labels file, as the side-camera model writes it: two tracks that are fragments.
 
-    Track 0 has instances in frames 0 and 2, with one node not placed. Track 1 covers frames 3 and 4."""
+    Track 0 has instances in frames 0 and 2, with one node not placed. Track 1 covers frames 3 and 4, so
+    the two are never alive together."""
     path.parent.mkdir(parents=True, exist_ok=True)
     skeleton = sleap_io.Skeleton(nodes=list(NODES), edges=[("TTI", "Head"), ("Head", "Nose")])
     video = sleap_io.Video(filename=video_name, open_backend=False)
@@ -294,13 +295,14 @@ def build_dyad(root: Path, /) -> None:
         start=0.1,
     )
     # Mirrors the 2025-09-08 sessions, which lack the board and detections files, and the camera of session
-    # 20250904_140306 whose 2D broke into more tracks than there are animals.
+    # 20250904_140306 whose 2D broke into more tracks than there are animals. Track 2 starts after track 0 has
+    # ended, with a frame between them, and track 1 runs beside both.
     build_dyad_session(
         root=root,
         folder="20250908_152229",
         timestamp="20250908152238",
         calibration="20250904115349",
-        cameras={"21241563": [range(0, 2), everywhere, range(2, FRAMES)]},
+        cameras={"21241563": [range(0, 2), everywhere, range(3, FRAMES)]},
         tracks=["181321_0", "164332_1"],
         full=False,
         start=0.2,
