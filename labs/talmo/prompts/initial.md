@@ -596,3 +596,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - Q19 is decided. The 3D stays in `MultiCameraPoseEstimation` and the video links stay relative, as the plan has them. Today's Neurosift gives the first no pose view and does not follow the second from the archive, by its source as read on 2026-12-13.
 - Nothing in the converter changed. What Neurosift's source says to expect moved from `OPEN_QUESTIONS.md` to `code/README.md`, since the requester's own look at a converted session is still to come.
+
+---
+
+## Request 30 — The outputs rule names the NWB
+
+> Approve outputs rule
+
+### What happened
+
+- The `outputs` rule of both Talmo projects stays as built. A session counts as published once its NWB file is in the standardized dandiset. The NWB plan had said the rule would stay on `scans.tsv`, and now says what was approved.
+- Nothing in `dispatch/sessions.json` changed.

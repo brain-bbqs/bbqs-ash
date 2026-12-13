@@ -31,7 +31,7 @@ NWB 2.11, as written by `pynwb` 4.2.0, with `ndx-pose` 0.4.0, the versions that 
 
 One `MultiCameraPoseEstimation` per animal keeps each animal's 3D and its 2D in every camera together. The pin is `ndx-pose>=0.4`.
 
-The NWB is written by the existing converter, in the same pass that writes the BIDS study. It is not a separate pipeline. Dispatch's projects, sessions and outputs rules stay as they are.
+The NWB is written by the existing converter, in the same pass that writes the BIDS study. It is not a separate pipeline. Dispatch's projects and sessions rules stay as they are. Its `outputs` rule for both projects names the session's NWB file, so that a session published before the NWB does not count as converted (Request 30).
 
 ## Identity rules
 
@@ -173,9 +173,9 @@ New keys under each dataset of `code/config.yaml`. Editing that file reconverts 
 
 ## Amendments at implementation
 
-What the build found or added, against the text above. The mapping tables stand. Items marked "for sign-off" change something a sentence of this plan says.
+What the build found or added, against the text above. Where a later request decided an item, the text above says what was decided.
 
-- **For sign-off. The `outputs` rule of both projects now names the NWB file**, not `scans.tsv`. "Standard and granularity" says the rules stay as they are. A runner without a manifest rebuilds one from the archive's listing and counts a session matching the rule as converted by the current code. Sessions published before the NWB have a `scans.tsv` too, so they would never get an NWB there. `retired` and the registered commands are as planned.
+- **Approved by Request 30. The `outputs` rule of both projects names the NWB file**, not `scans.tsv`. "Standard and granularity" first said the rules would stay as they were. A runner without a manifest rebuilds one from the archive's listing and counts a session matching the rule as converted by the current code. Sessions published before the NWB have a `scans.tsv` too, so they would never get an NWB there. `retired` and the registered commands are as planned.
 - **Changed by Request 28, formerly Q18. The side cameras hold far more tracks than this plan counted**: 16,898 over 148 files, 67 per file at the median and up to 690. One `PoseEstimation` per track, as first approved, passed every check, but the busiest file took `pynwb` 130 s to open, and Neurosift's object list would have stopped at the first 200 children of `processing/behavior` in 46 of the 74 sessions. No file holds more tracks alive at once than its session has animals. The tracks now share slots, as decision 4 and the tables above say, 252 containers in the deposit.
 - **Decided by Request 29, formerly Q19. What Neurosift shows**, read from its source on 2026-12-13, since it cannot be reached from the build sandbox. Its pose view takes each per-camera `PoseEstimation` and not `MultiCameraPoseEstimation`, whose 3D series open one at a time as traces. For a file on the archive it does not follow the relative video path that climbs to the study root. The check above says to bring the choice back to the requester if the pose view misses the 3D. The requester kept both as approved.
 - **A camera whose 2D file does not have one track per animal has no track assigned to an animal.** Its tracks go beside the animals' containers in slots, `PoseEstimation_<label>_slot<i>`, as the side-camera tracks do. One file of the deposit is like that, the 12-track camera of MouseDyad-10M session `20250904_140306`, whose tracks fit two slots. The identity rules above cover only files with one track per animal.
