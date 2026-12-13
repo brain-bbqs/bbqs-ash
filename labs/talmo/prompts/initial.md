@@ -559,3 +559,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - Neurosift cannot be reached from the build sandbox, so the plan's check of one converted session there is left to the requester. Its source was read instead, the `main` branch on 2026-12-13. Its object list reads the first 200 children of a group, which 46 of the 74 SLAP-2M sessions exceed. Its pose view takes a `PoseEstimation` and not a `MultiCameraPoseEstimation`. For a file on the archive it does not follow a video link that climbs out of the NWB file's folder. None of this was changed in the build, since each is part of the approved mapping.
 - All 148 side-camera files were then read from `000641` once more. In every one, the largest number of tracks alive at once is the session's number of animals. That is what the alternative of Q18 rests on: 252 side-camera containers in the deposit instead of 16,898.
 - Nothing was uploaded.
+
+---
+
+## Request 27 — What the side-camera question is
+
+> what is the side track question
+
+### What happened
+
+- Q18 was explained again in plain terms. The `side` and `sideL` cameras of SLAP-2M hold short fragment tracks, not one track per mouse. The question is whether each fragment keeps a container of its own, as approved and built, or whether a camera gets as many containers as the session has mice, with the fragments placed one after another in them.
+- Nothing was changed. Q18 is still the requester's to decide.
