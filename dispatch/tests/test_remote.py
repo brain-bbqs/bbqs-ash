@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,45 @@ def test_context_pulls_sibling_folders_and_root_files_but_nothing_else():
 def test_context_may_not_climb_out_of_the_dandiset():
     with pytest.raises(ValueError, match="climbs out"):
         remote.resolve_context(session_path="raw/ses-1", context=["../../../x"])
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("raw/0235-0237/03.19.2026/Session1/0235HS3_0237HS4_20260319_105012.rec", datetime(2026, 3, 19, 10, 50, 12)),
+        ("raw/sessions/20250827_141755", datetime(2025, 8, 27, 14, 17, 55)),
+        ("raw/01_-_Self_Reward/20260924_Mele_Mew", datetime(2026, 9, 24)),
+        ("raw/sub-1_ses-20260306T114321", datetime(2026, 3, 6, 11, 43, 21)),
+        ("raw/2022-10-07/sample", datetime(2022, 10, 7)),
+        ("raw/20250101/20250202_x", datetime(2025, 2, 2)),  # the session's own name wins over its folder
+        ("raw/20251399_x", None),  # not a real date
+        ("raw/10072022120554", None),  # MMDDYYYYHHMMSS, needs a recorded pattern
+        ("raw/07102026-Session1", None),
+        ("raw/experiment_135", None),
+    ],
+)
+def test_recorded_at_reads_the_recording_date_from_the_path(path, expected):
+    session = remote.RemoteSession(session_id=path.rsplit("/", 1)[-1], path=path)
+
+    assert remote.recorded_at(session) == expected
+
+
+def test_recorded_at_uses_the_projects_pattern():
+    sessions = json.loads((Path(remote.__file__).parent / "sessions.json").read_text())["labs"]
+    kemere = remote.RemoteSession(session_id="07102026-Session1", path="sourcedata/raw/07102026-Session1")
+    slap = remote.RemoteSession(session_id="10072022120554", path="sessions/2022-10-07/10072022120554")
+
+    assert remote.recorded_at(kemere, pattern=sessions["kemere"]["recorded"]) == datetime(2026, 7, 10)
+    assert remote.recorded_at(slap, pattern=sessions["talmo/slap-2m"]["recorded"]) == datetime(2022, 10, 7, 12, 5, 54)
+    assert remote.recorded_at(kemere, pattern=r"^(?P<year>\d{4})(?P<month>\d{2})(?P<day>\d{2})") is None
+
+
+def test_natural_key_compares_numbers_as_numbers():
+    assert sorted(["experiment_100", "experiment_99", "experiment_101"], key=remote.natural_key) == [
+        "experiment_99",
+        "experiment_100",
+        "experiment_101",
+    ]
 
 
 def test_fingerprint_changes_with_inputs_and_code():

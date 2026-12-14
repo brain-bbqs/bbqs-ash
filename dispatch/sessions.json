@@ -26,6 +26,7 @@
         "sourcedata/raw/*-Session*"
       ],
       "exclude": [],
+      "recorded": "^(?P<month>\\d{2})(?P<day>\\d{2})(?P<year>\\d{4})-Session",
       "outputs": [
         {
           "pattern": "^(?P<month>\\d{2})(?P<day>\\d{2})(?P<year>\\d{4})-Session1$",
@@ -175,6 +176,7 @@
         "sourcedata/raw/luc3d/SLAP-2M/sessions/*/*"
       ],
       "exclude": [],
+      "recorded": "^(?P<month>\\d{2})(?P<day>\\d{2})(?P<year>\\d{4})(?P<time>\\d{6})$",
       "context": [
         "../../../*.md",
         "../../../*.csv",

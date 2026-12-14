@@ -8,8 +8,8 @@ registered project (see projects.json), one session at a time:
   2. Load the project's manifest from the tracking dataset. With none, as on
      a fresh runner, rebuild it from the standardized dandiset's listing:
      sessions matching an ``outputs`` rule are already published.
-  3. Pick the sessions never converted (newest first), then those converted
-     by different code, skipping ones left pending or failed whose inputs
+  3. Pick the sessions never converted, then those converted by different
+     code, each oldest recording first, skipping ones left pending or failed whose inputs
      and code are unchanged. ``--limit`` caps how many.
   4. Per session: download only its inputs, run the lab's conversion command
      over that one-session tree (inside the project's container_image when
@@ -111,7 +111,9 @@ from remote import (
     download_url,
     list_assets,
     match_glob,
+    natural_key,
     published_sessions,
+    recorded_at,
 )
 from sessions import SessionSpec, discover_sessions, load_session_specs
 from state import IngestState, fingerprint_tree, hash_file, manifest_filename, state_filename
@@ -1136,10 +1138,13 @@ def process_local(
 
 
 def select_sessions(
-    sessions: list[RemoteSession], /, *, state: IngestState, current_hash: str | None
+    sessions: list[RemoteSession], /, *, state: IngestState, current_hash: str | None, recorded: str | None = None
 ) -> tuple[list[RemoteSession], dict[str, dict]]:
-    """The sessions to convert, never-converted ones first and newest first within each group, plus the
-    unconverted ones not worth retrying because neither their inputs nor the code changed since."""
+    """The sessions to convert, never-converted ones first and oldest recording first within each group, plus
+    the unconverted ones not worth retrying because neither their inputs nor the code changed since.
+
+    Recording order keeps the queue the same from run to run, so a run cut short resumes where the last one
+    stopped rather than at the newest upload. Sessions without a readable date follow, by name."""
     todo = []
     unchanged = {}
     for session in sessions:
@@ -1150,8 +1155,14 @@ def select_sessions(
             unchanged[session.session_id] = record
             continue
         todo.append(session)
-    todo.sort(key=lambda session: (session.modified, session.path), reverse=True)
-    todo.sort(key=lambda session: session.session_id in state.converted_sessions)
+
+    def queue_position(session: RemoteSession) -> tuple:
+        when = recorded_at(session, pattern=recorded)
+        reconversion = session.session_id in state.converted_sessions
+        position = (reconversion, when is None, when or datetime.min, natural_key(session.path))
+        return position
+
+    todo.sort(key=queue_position)
     return todo, unchanged
 
 
@@ -1244,7 +1255,7 @@ def process_lazily(
         )
         tracking.save_state(state=state, project_key=project.key, dry_run=dry_run)
 
-    todo, unchanged = select_sessions(sessions, state=state, current_hash=current_hash)
+    todo, unchanged = select_sessions(sessions, state=state, current_hash=current_hash, recorded=session_spec.recorded)
     deferred = todo[max_sessions:] if max_sessions is not None else []
     todo = todo[:max_sessions] if max_sessions is not None else todo
     pending = {sid: record["reason"] for sid, record in unchanged.items() if record.get("kind") == "pending"}
@@ -1531,7 +1542,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--limit",
         type=int,
         default=None,
-        help="Convert at most this many sessions per project this run, newest first. Default: all.",
+        help="Convert at most this many sessions per project this run, oldest recording first. Default: all.",
     )
     parser.add_argument("--skip-upload", action="store_true", help="Don't run 'dandi upload' after conversion.")
     parser.add_argument(
