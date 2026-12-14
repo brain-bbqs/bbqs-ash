@@ -2,18 +2,18 @@ SLAP-2M pose
 
 Multi-camera 3D pose of one to four mice in an arena with graded levels of environmental enrichment. Eight synchronized grayscale cameras at 1280x1024, 30 fps except the 13 sessions of 2022-10-19 at 60 fps.
 
-Per-camera 2D pose in native SLEAP .slp and analysis .h5 files, and the 3D pose, reprojections
-and camera calibration in the lab's native HDF5 and TOML files. models/ holds the SLEAP models.
-mouse_skeleton.toml is the skeleton the pose files share.
+One NWB file per session, sub-<subject>_ses-<session>_behavior+image.nwb, holds the session's
+pose with the ndx-pose extension: each animal's 3D pose, its 2D pose in every camera, SLEAP's
+scores, the cameras with their calibration, and links to the videos in sourcedata/rawbids/.
+Every value keeps the float64 precision of the lab's file it comes from. The NWB replaces the
+lab's per-camera SLEAP files and its 3D files, which stay in the incoming deposit.
 
-Files keep their native formats and bytes. The pose and calibration suffixes and the models/
-folder and the skeleton file are not part of the BIDS specification, so the .bidsignore here
-lists them.
+The camera calibration files stay beside each NWB file in their native formats and bytes.
+models/ holds the SLEAP models and mouse_skeleton.toml the skeleton, both verbatim.
+calibration.json at this root describes every calibration file below it, by the BIDS
+inheritance principle.
 
-Each JSON sidecar at this root describes one kind of file, and by the BIDS inheritance
-principle applies to every file of that kind below it. Each file comes from the lab's folder
-of the same session and, given a recording entity, camera. The videos' sidecars and each
-subject's sessions.tsv in sourcedata/rawbids/ name that folder and give the frame rate.
+None of these files is part of the BIDS specification, so the .bidsignore here lists them.
 
 Known issues
 

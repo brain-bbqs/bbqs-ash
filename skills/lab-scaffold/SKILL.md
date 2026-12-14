@@ -61,6 +61,7 @@ In every mode, credit the original author by name in the lab README ("originally
 - [ ] Layout matches the contract table, nothing extra at the lab root
 - [ ] Batch driver satisfies the dispatch contract in `references/layout-contract.md`
 - [ ] `pre-commit` clean and the lab's pytest suite green
+- [ ] One real session converted, compared with its source files and validated as the archive will (`dandi validate` on the output root with a `dandiset.yaml` in place, NWB Inspector for NWB), or the lab README says why not (Talmo: only real files showed 16,898 tracks where the plan assumed a handful)
 - [ ] `config.yaml` carries no unmarked guesses
 - [ ] Both READMEs written, prompts record current
 - [ ] Ported files, if any, credited and excluded per the port mode

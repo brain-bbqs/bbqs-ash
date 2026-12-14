@@ -1,4 +1,4 @@
-# Loose, declarative environment for the Talmo lab LUC3D-to-BIDS conversion pipeline.
+# Loose, declarative environment for the Talmo lab LUC3D conversion pipeline (BIDS study with NWB pose).
 #
 # This file is the single source of truth for the Python environment. It is
 # intentionally NOT pinned: containers/talmo.Dockerfile resolves it fresh at
@@ -11,12 +11,20 @@
 [project]
 name = "talmo-u01da063581-ingest"
 version = "0.1.0"
-description = "Convert Talmo-lab LUC3D collections into BIDS study datasets with BEP047 videos."
+description = "Convert Talmo-lab LUC3D collections into BIDS study datasets with BEP047 videos and NWB pose."
 # tomllib, which reads the calibration files, is in the standard library from 3.11.
 requires-python = ">=3.11"
 dependencies = [
   "h5py",
+  "numpy",
+  # 0.4.0 adds the two types the pose is stored in, CalibratedCamera and MultiCameraPoseEstimation.
+  "ndx-pose>=0.4",
+  # 4.0 adds num_samples, which the converter gives every external ImageSeries and which 3.x
+  # does not accept. The conversion was checked with 4.2.0.
+  "pynwb>=4",
   "PyYAML",
+  # Reads the SLAP-2M side-camera .slp files, which have no analysis export.
+  "sleap-io",
   "tqdm",
 ]
 
@@ -29,6 +37,8 @@ test = [
   "av>=18.1",
   # Runs the BIDS validator on the expected output (tests/test_bids_validity.py).
   "bids-validator-deno",
+  # Inspects the NWB files under DANDI's configuration (tests/test_nwb.py).
+  "nwbinspector",
 ]
 # Everything in `test`, plus what tests/generate_fixtures.py needs to rebuild
 # the committed fixtures.
@@ -36,7 +46,7 @@ dev = [
   "pytest>=7",
   "av>=18.1",
   "bids-validator-deno",
-  "numpy",
+  "nwbinspector",
   "imageio-ffmpeg>=0.4",
 ]
 

@@ -493,3 +493,172 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 - `sessions.json` gains `retired`, the globs of files earlier code wrote. Both Talmo projects list the per-file sidecars of Request 21. Once the current code has converted and uploaded every session, a lazy run deletes the matching assets and records them in a `prune` step.
 - A matched asset uploaded after the current code's first conversion may be its output, so it stops the deletion and fails the project. In CI, a glob matching any file of the lab's expected output fails the dispatch tests.
 - NWB stays a separate piece of work, starting from a conversion plan.
+
+---
+
+## Request 23 — An NWB plan for the pose
+
+> and hows the NWB stuff going
+
+> go ahead and start to add to the stack
+
+> Continue as set
+
+### What happened
+
+- NWB had not been started. "Follow-up PR" had been read as the dispatch work of Request 22.
+- The new-conversion skills run only on the most capable model at the highest effort. The session ran Opus 5.5 at `xhigh`, while Fable 5.2 was offered and `max` is the highest effort. The requester chose to continue as set.
+- `prompts/nwb-plan.md` drafts the conversion of the pose derivatives to NWB with `ndx-pose` 0.4.0, one file per session, on a branch stacked on the dispatch pull request. It awaits sign-off. Nothing is scaffolded yet.
+- A synthetic file with the planned layout was written with `pynwb` 4.2.0 and checked. `pynwb` validation found nothing, and NWB Inspector flagged only what the metadata plan fills in.
+
+---
+
+## Request 24 — Keep float64, recompute nothing
+
+> why the files so much smaller?
+
+> ehh we should keep float64 if that is the base resolution right
+
+> also we dont want to recompute anything thats kidn of the point
+
+### What happened
+
+- The NWB was smaller for three reasons. The 2D points are stored twice today, in `.slp` and `.h5`, and the NWB holds them once. The plan dropped SLAP-2M's reprojections and camera-frame 3D as recomputable. It also stored float32, as the `ndx-pose` schema names.
+- float64 is kept for pose, confidence and calibration. HDMF reads the schema's float32 as a minimum: a synthetic float64 file keeps float64 and passes `pynwb` validation.
+- Nothing is left out to be recomputed. SLAP-2M's camera-frame 3D and its reprojections into all eight cameras go into the NWB. By the same rule, SLEAP's instance scores, tracking scores and track occupancy go in as one `TimeSeries` per animal and camera.
+- The estimate is now about 45 GB for `000643` and 20 GB for `000642` before compression, against 69 GB and 73 GB of native pose files today.
+
+---
+
+## Request 25 — Side cameras in, for the viewers
+
+> side cameras can still go in as other ndx-pose streams right? and can use descriptions to explain not used for 3D and those other details?
+
+> a big goal here is for data viewers such as neurosift to be able to show the data contents
+
+### What happened
+
+- The SLAP-2M side-camera tracks go into the NWB, each as its own `PoseEstimation` beside the animals' containers, read with `sleap-io` from the `.slp` that is their only file. Descriptions say they come from a separate bottom-up model, are not proofread, and are not used by the 3D.
+- The plan now names its goal, a file viewers such as Neurosift can show. It adds a check of one converted session in Neurosift before the rest are converted, since whether Neurosift has a view for `MultiCameraPoseEstimation`, new in `ndx-pose` 0.4.0, could not be checked from the build sandbox. Series are chunked along time and compressed, so a remote reader can fetch a window.
+
+---
+
+## Request 26 — Plan approved
+
+> Approve the plan
+
+### What happened
+
+- `prompts/nwb-plan.md` is approved, with the decisions of Requests 24 and 25. Its questions for the lab are now Q15 (MouseDyad-10M calibration frame) and Q16 (SLAP-2M track correspondence) in `OPEN_QUESTIONS.md`.
+- Q14 there still named the removed `subject_sex` key and a cohort sex in `participants.tsv`. Both were corrected.
+- The plan was then built in a session of its own, on Fable 5.2 at `max` effort, as the new-conversion skills require. It followed lab-scaffold 0.5.0 and lab-register 0.5.0, with `nwb-convert` at commit `ea2405e`. No request was made in that session.
+- `code/convert_luc3d_to_bids.py` now writes one NWB file per session, in the same pass as the BIDS study, and no longer copies the 2D and 3D pose files into the derivative. Those files and their root sidecars are `retired` globs of both projects.
+- Five real sessions were downloaded from `000641` and converted. Each NWB was compared with the lab's files array by array: 328 million values, all identical and all float64. All five pass `pynwb` validation and `dandi validate`. NWB Inspector, under DANDI's configuration, flags only its orientation check on side-camera tracks of one or two frames.
+- What the build added to the approved plan is listed at its end, under "Amendments at implementation". The one that changes a sentence of the plan: the projects' `outputs` rule now names the NWB file, so that a runner without a manifest does not take a session published before the NWB for converted.
+- Three questions were opened. Q17 asks the lab how the scores of the SLAP-2M reprojection files are computed. Q18 is for the requester: the SLAP-2M side cameras hold 16,898 short tracks, and one NWB container per track, as approved, makes the busiest file take two minutes to open. Q19 is for the requester too, and holds what Neurosift's source says it shows of these files.
+- Neurosift cannot be reached from the build sandbox, so the plan's check of one converted session there is left to the requester. Its source was read instead, the `main` branch on 2026-12-13. Its object list reads the first 200 children of a group, which 46 of the 74 SLAP-2M sessions exceed. Its pose view takes a `PoseEstimation` and not a `MultiCameraPoseEstimation`. For a file on the archive it does not follow a video link that climbs out of the NWB file's folder. None of this was changed in the build, since each is part of the approved mapping.
+- All 148 side-camera files were then read from `000641` once more. In every one, the largest number of tracks alive at once is the session's number of animals. That is what the alternative of Q18 rests on: 252 side-camera containers in the deposit instead of 16,898.
+- Nothing was uploaded.
+
+---
+
+## Request 27 — What the side-camera question is
+
+> what is the side track question
+
+### What happened
+
+- Q18 was explained again in plain terms. The `side` and `sideL` cameras of SLAP-2M hold short fragment tracks, not one track per mouse. The question is whether each fragment keeps a container of its own, as approved and built, or whether a camera gets as many containers as the session has mice, with the fragments placed one after another in them.
+- Nothing was changed. Q18 is still the requester's to decide.
+
+---
+
+## Request 28 — Side-camera tracks share containers
+
+> Switch side tracks
+
+### What happened
+
+- Q18 is decided. The 2D tracks of a SLAP-2M side camera no longer get a `PoseEstimation` each. They share slots, `PoseEstimation_<camera>_slot<i>`, as many as the camera has tracks alive at once. A track takes the lowest slot that is free at its first frame and keeps it to its last. The last column of `TrackScores_slot<i>_<camera>` gives the number of the track that holds each frame.
+- The one MouseDyad-10M camera whose file holds 12 tracks for two animals is stored the same way, as the answer to Request 27 said it would be. Its tracks fit two slots.
+- The five real sessions were converted again and compared with the lab's files. Every track sits whole in one slot at its own frames, every other value of the slots is NaN, and all 331 million values are identical and float64. All five pass `pynwb` validation and `dandi validate`. NWB Inspector, which had flagged the tracks of one or two frames, now flags nothing.
+- The busiest session went from 24,002 groups to 1,256, from 371 MB to 269 MB, and from 130 s to 6 s to open in `pynwb`. `processing/behavior` has 82 children there, where it had 2,758.
+- `prompts/nwb-plan.md` holds the decision and the new mapping, and Q18 moved to "Resolved" in `OPEN_QUESTIONS.md`.
+- Two things were found on the way and not asked for. A finished session's arrays stayed in memory while the next was built, which doubled the peak of a run over several sessions. They are now collected first. Q16 gained a check: in three sessions, the lab's reprojection of 3D track `t` lies a few pixels from each camera's proofread 2D track `t` and far from the others, so the grouping by track number holds there.
+
+---
+
+## Request 29 — The 3D container and the video links stay
+
+> Keep as approved
+
+### What happened
+
+- Q19 is decided. The 3D stays in `MultiCameraPoseEstimation` and the video links stay relative, as the plan has them. Today's Neurosift gives the first no pose view and does not follow the second from the archive, by its source as read on 2026-12-13.
+- Nothing in the converter changed. What Neurosift's source says to expect moved from `OPEN_QUESTIONS.md` to `code/README.md`, since the requester's own look at a converted session is still to come.
+
+---
+
+## Request 30 — The outputs rule names the NWB
+
+> Approve outputs rule
+
+### What happened
+
+- The `outputs` rule of both Talmo projects stays as built. A session counts as published once its NWB file is in the standardized dandiset. The NWB plan had said the rule would stay on `scans.tsv`, and now says what was approved.
+- Nothing in `dispatch/sessions.json` changed.
+
+---
+
+## Request 31 — Skill fixes prepared
+
+> Prepare skill fixes
+
+### What happened
+
+- The six suggestions made at the end of the build were prepared as one commit of their own, under `skills/`. `lab-scaffold` and `lab-register` went to 0.6.0 and `lab-conversion-plan` to 0.7.0, and `apm.lock.yaml` follows.
+- Two of them shape what a future requester is recommended, so the pull request marks them for the requester's sign-off: the decision guide's Talmo row, and the plan step that counts a repeated unit and checks the named viewer.
+- The closing procedure asks for a second go-ahead before a skill change is pushed, given once the requester has seen the pull request text. The session's stop hook requires every commit to be pushed, so the commit went to the draft pull request at once. Only the text for its description waited for the go-ahead.
+
+---
+
+## Request 32 — The skill changes join the pull request text
+
+> Add PR text
+
+### What happened
+
+- The pull request description now names the skill changes, with the lines that say which procedure and which skill versions suggested them. Two of the changes stay marked there for the requester's sign-off.
+
+---
+
+## Request 33 — Both strategy-level skill edits are signed off
+
+> Sign off both
+
+### What happened
+
+- The requester signed off on the two edits to `lab-conversion-plan` that shape what a future requester is recommended. The decision guide's Talmo row puts pose in one NWB file per session. A plan step counts a repeated unit over the whole deposit and checks the layout against the viewer the plan names.
+- The pull request description says so. Nothing under `skills/` changed.
+
+---
+
+## Request 34 — A note on Neurosift for the requester
+
+> give me personal note about neurosift
+
+### What happened
+
+- The requester was given a note for their own use, in the session: how to look at a converted session in Neurosift, what its source says to expect, and the two gaps that could be raised with its maintainers. The note is not part of the repository. "What to expect in Neurosift" in `code/README.md` holds the same facts.
+- Nothing in the repository changed apart from this record.
+
+---
+
+## Request 35 — Conflicts on the pull request
+
+> conflicts https://github.com/brain-bbqs/bbqs-ash/pull/88
+
+### What happened
+
+- #85 and #86 had just been merged into `main`, and GitHub had rebased this branch onto it. No conflict was left. The rebased branch held the same tree as before, sat 21 commits ahead of `main` and none behind, and a test merge into `main` was clean.
+- The pull request description lost its note about the stack, which no longer exists.
