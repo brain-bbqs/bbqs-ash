@@ -18,6 +18,7 @@ labs/talmo/
   code/                 Conversion code (see code/README.md)
     convert_luc3d_to_bids.py
     config.yaml           per-dataset metadata
+    dandiset_metadata.yaml  the DANDI metadata of 000642 and 000643
     *.tsv                 subject and session tables sent by the lab
   containers/           The pinned, reproducible runtime (talmo.Dockerfile)
   envs/                 Loose environment declaration
@@ -35,6 +36,39 @@ labs/talmo/
 Values marked `PROVISIONAL` in [`code/config.yaml`](code/config.yaml) keep the conversion runnable. Replace them before treating the output as final. [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) lists each one, what it blocks, and what to ask.
 
 The lab has since supplied dates of birth, genotypes and manipulations for MouseDyad-10M, and strains and estimated ages for SLAP-2M. What remains a placeholder is the sex of the SLAP-2M mice (`U`) and their identity, which the lab cannot recover beyond cohort level (see [`code/README.md`](code/README.md)). The preprint supplied the authors, funding, ethics approvals, recording labs, camera model and housing.
+
+## Dandiset metadata
+
+The DANDI metadata of `000642` and `000643` (license, contributors, anatomy, related resources) is kept in [`code/dandiset_metadata.yaml`](code/dandiset_metadata.yaml), with the source of each value beside it. `dispatch/dandiset_metadata.py` sets it on the archive. Run it from the repository root, with `EMBER_DANDI_API_KEY` set to an owner's key.
+
+```bash
+python3 dispatch/dandiset_metadata.py labs/talmo/code/dandiset_metadata.yaml
+```
+
+```bash
+python3 dispatch/dandiset_metadata.py labs/talmo/code/dandiset_metadata.yaml --apply
+```
+
+The first command shows what would change. The second saves it and prints the archive's verdict. Each field the file names replaces that field of the draft whole. Fields it leaves out, such as the name and description, keep their current value. No `convert_command` names the file, so editing it never reconverts a session.
+
+`tests/test_dandiset_metadata.py` checks that its authors and license agree with the BIDS `Authors` and `License` from `config.yaml`.
+
+## Clean-up after a layout change
+
+`dandi upload` never deletes, so files of an earlier output layout stay on the archive beside the new ones. `dispatch/prune_assets.py` deletes them by glob. Without `--apply` it only reports, including any matched file whose content no remaining asset shares.
+
+The leftovers of the layouts before Request 15 (the top-level `rawbids/`, the derivative's `beh/` folders, the documents under `sourcedata/`, SLAP-2M's `sub-multi`) were deleted on 2026-12-11. The video and pose files among them all had identical copies in the current layout.
+
+Request 21 moved shared metadata to sidecars at each dataset's root. Once dispatch has reconverted every session, delete the per-file sidecars it no longer writes, for each of `000642` and `000643`:
+
+```bash
+python3 dispatch/prune_assets.py 000643 \
+    --glob 'derivatives/pipeline-luc3d/sub-*/ses-*/*.json' \
+    --glob 'sourcedata/rawbids/sub-*/sub-*_sessions.json' \
+    --glob 'sourcedata/rawbids/sub-*/ses-*/sub-*_scans.json'
+```
+
+Until they are deleted, they override the root sidecars for the files they sit beside.
 
 ## The environment
 

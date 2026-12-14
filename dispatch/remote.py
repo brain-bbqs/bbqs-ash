@@ -22,6 +22,7 @@ import re
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from typing import Any
 
 DANDI_API_URL = "https://api-dandi.emberarchive.org/api"
 DANDI_API_KEY_ENV_VAR = "EMBER_DANDI_API_KEY"
@@ -82,6 +83,25 @@ class RemoteSession:
             digest.update(f"{asset.path}\0{asset.size}\0{asset.modified}\n".encode())
         fingerprint = digest.hexdigest()
         return fingerprint
+
+
+def api_request(*, path: str, method: str = "GET", body: Any = None) -> Any:
+    """One call to the archive API, authenticated as ``list_assets`` is. Returns the decoded JSON reply,
+    or None for an empty one."""
+    headers = {"Accept": "application/json", "User-Agent": "bbqs-dispatch"}
+    token = os.environ.get(DANDI_API_KEY_ENV_VAR)
+    if token:
+        headers["Authorization"] = f"token {token}"
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    url = path if path.startswith("https://") else f"{DANDI_API_URL}/{path.lstrip('/')}"
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(request, timeout=120) as response:
+        payload = response.read()
+    reply = json.loads(payload) if payload else None
+    return reply
 
 
 def list_assets(dandiset_id: str, /) -> list[RemoteAsset]:

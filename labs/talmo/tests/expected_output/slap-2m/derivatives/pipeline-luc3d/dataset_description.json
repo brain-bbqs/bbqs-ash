@@ -2,7 +2,7 @@
   "Name": "SLAP-2M pose",
   "DatasetType": "derivative",
   "BIDSVersion": "1.11.2",
-  "License": "MIT",
+  "License": "CC-BY-4.0",
   "Authors": [
     "Eric J. Leonardis",
     "Stefan N. Oline",

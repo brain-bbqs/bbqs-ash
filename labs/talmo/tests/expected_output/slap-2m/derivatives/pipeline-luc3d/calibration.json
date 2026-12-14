@@ -1,0 +1,3 @@
+{
+  "Description": "Camera calibration. Without a desc entity: the cameras' intrinsics, distortion and extrinsics, in anipose format. desc-arena: the transform from the calibration frame to the arena."
+}

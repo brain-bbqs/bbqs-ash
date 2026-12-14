@@ -3,8 +3,12 @@ MouseDyad-10M videos
 Multi-camera 3D pose of freely interacting male-female mouse pairs. Five hardware-synchronized grayscale cameras at 1280x1024 and about 150.1 fps, two mice per session.
 
 One video per camera per session, copied unmodified. The recording entity names the camera.
-Each sidecar adds the camera's calibration block and the source file name.
-The animals of each session are listed in the sessions.tsv of its subject.
+Each video's sidecar holds what ffprobe measures of it, the camera's calibration block, the
+source file name and the timestamp in that name (SourceTimestamp).
+What every video shares, the camera model, StartTime and how the cameras are synchronized, is
+in video.json at this root. By the BIDS inheritance principle it applies to every video.
+scans.json and sessions.json here likewise describe the columns of every scans.tsv and
+sessions.tsv. The animals of each session are listed in the sessions.tsv of its subject.
 
 Known issues
 

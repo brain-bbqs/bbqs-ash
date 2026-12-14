@@ -1,0 +1,3 @@
+{
+  "Description": "Camera calibration in anipose/sleap-anipose format. Without a desc entity: the cameras' intrinsics, distortion and extrinsics. desc-board: the ChArUco board used. desc-detections: the board corners detected, triangulated and reprojected during the calibration."
+}

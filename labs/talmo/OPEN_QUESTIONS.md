@@ -12,7 +12,7 @@ When a question is answered, quote the answer into `prompts/initial.md` as a new
 | --- | --- | --- | --- |
 | [Q6](#q6-camera-timing-in-slap-2m) | Are the SLAP-2M cameras hardware-triggered? | Implemented as assumed, unconfirmed | `StartTime` of SLAP-2M videos |
 | [Q8](#q8-three-stray-analysis-files) | What are the three `.slpanalysis.h5` files? | Implemented as proposed, unconfirmed | Three files left out |
-| [Q9](#q9-metadata-nobody-supplied) | License, timezone, `experimental_code`, acquisition software | Waiting on the lab | DANDI-ready metadata |
+| [Q9](#q9-metadata-nobody-supplied) | Timezone, `experimental_code`, acquisition software | Waiting on the lab | Complete acquisition metadata |
 | [Q10](#q10-2d-track-identity) | Which 2D track is which mouse in MouseDyad-10M? | Waiting on the lab | Per-animal use of the 2D files |
 | [Q11](#q11-triangulation-tool) | Which tool made the 3D? | Waiting on the lab | `GeneratedBy` of the derivative dataset |
 | [Q14](#q14-per-animal-metadata) | SLAP-2M sex per session, and CD-1 versus BALB/c among white mice | Placeholders in the output, waiting on the lab | A complete per-animal record |
@@ -24,15 +24,16 @@ When a question is answered, quote the answer into `prompts/initial.md` as a new
 
 The preprint (Request 10) answered most of this. Authors, funding, ethics approvals, recording labs, camera model and housing now come from it, each cited in `code/config.yaml`.
 
-- **Still open:** the license for the EMBER deposit. The dataset cards say MIT and the preprint itself is CC-BY 4.0, so `license` stays `PROVISIONAL`. The timezone of the timestamps. The meaning of `experimental_code` (`ACL2MSFSd/e/m/p`). Which acquisition software (SpinView or campy) recorded which collection.
-- **Ask the lab:** those four.
+- **Resolved:** the license. The requester chose CC-BY 4.0, the preprint's license, for the BIDS `License` and the dandisets alike (Request 21). The dataset cards say MIT, which the archive does not offer.
+- **Still open:** the timezone of the timestamps. The meaning of `experimental_code` (`ACL2MSFSd/e/m/p`). Which acquisition software (SpinView or campy) recorded which collection.
+- **Ask the lab:** those three.
 
 ### Q10. 2D track identity
 
 The 3D files name their tracks by animal. The 2D files say `track_0` and `track_1`.
 
 - **Ask the lab:** is 2D `track_0` always the male, as in the 3D?
-- **Current handling:** the 2D sidecars state that the order is unconfirmed.
+- **Current handling:** the derivative's `desc-predictions_pose.json` states that the order is unconfirmed.
 
 ### Q11. Triangulation tool
 
