@@ -59,9 +59,9 @@ Append a note paragraph in the "Adding a project" section stating the registrati
 
 ## 7. Dandiset metadata
 
-Write `labs/<lab>/code/dandiset_metadata.yaml` for the standardized dandisets: license, contributors (the paper's authors in order, with the roles its author contributions name, and one contact person with an email), funders with award numbers, an `about` anatomy term and related resources such as the paper. Keep any award the dandiset already carries. Cite the source of each value beside it, and keep the file out of every `convert_command` so that editing it never reconverts. Talmo's is the precedent. Check the change with `python3 dispatch/dandiset_metadata.py <file>`, apply it with `--apply`, and see that the archive reports the draft `Valid`.
+Write `labs/<lab>/code/dandiset_metadata.yaml` for the standardized dandisets: license, contributors (the paper's authors in order, with the roles its author contributions name, and one contact person with an email), funders with award numbers, an `about` anatomy term and related resources such as the paper. Keep any award the dandiset already carries. Cite the source of each value beside it, and keep the file out of every `convert_command` so that editing it never reconverts. Name it as the project's `dandiset_metadata` in `projects.json`, so every run applies it to a draft that differs. Talmo's is the precedent. Check it first with `python3 dispatch/dandiset_metadata.py <file>`, and see that the archive reports the draft `Valid` after the first apply.
 
-`dandi upload` never deletes. When a registered converter's output layout changes after a real upload, delete the old layout's files with `dispatch/prune_assets.py` once the new ones are up, and read its report of files that hold the only copy of their content first (Talmo).
+`dandi upload` never deletes. When a registered converter's output layout changes after a real upload, list the old layout's paths as the project's `retired` globs in `sessions.json`. Dispatch deletes them once the current code has converted and uploaded every session. `dispatch/tests/test_sessions.py` fails a glob that matches the lab's expected output (Talmo).
 
 ## Placeholders and readiness
 

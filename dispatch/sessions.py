@@ -33,7 +33,9 @@ class SessionSpec:
     ``context`` globs name the inputs a session's conversion reads outside
     its own folder. ``outputs`` rules recognize a session already published
     in the standardized dandiset, or just written by its conversion. ``seed`` globs name standardized files a
-    conversion merges into rather than rewrites, fetched before it runs.
+    conversion merges into rather than rewrites, fetched before it runs. ``retired`` globs name standardized
+    files earlier code wrote and the current code no longer does, deleted once every session is converted by
+    the current code.
     """
 
     include: list[str]
@@ -41,6 +43,7 @@ class SessionSpec:
     context: list[str] = field(default_factory=list)
     outputs: list[OutputRule] = field(default_factory=list)
     seed: list[str] = field(default_factory=list)
+    retired: list[str] = field(default_factory=list)
 
 
 def load_session_specs(path: Path) -> dict[str, SessionSpec]:
@@ -64,6 +67,7 @@ def load_session_specs(path: Path) -> dict[str, SessionSpec]:
             context=list(raw.get("context", [])),
             outputs=outputs,
             seed=list(raw.get("seed", [])),
+            retired=list(raw.get("retired", [])),
         )
     return specs
 

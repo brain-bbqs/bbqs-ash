@@ -39,7 +39,7 @@ The lab has since supplied dates of birth, genotypes and manipulations for Mouse
 
 ## Dandiset metadata
 
-The DANDI metadata of `000642` and `000643` (license, contributors, anatomy, related resources) is kept in [`code/dandiset_metadata.yaml`](code/dandiset_metadata.yaml), with the source of each value beside it. `dispatch/dandiset_metadata.py` sets it on the archive. Run it from the repository root, with `EMBER_DANDI_API_KEY` set to an owner's key.
+The DANDI metadata of `000642` and `000643` (license, contributors, anatomy, related resources) is kept in [`code/dandiset_metadata.yaml`](code/dandiset_metadata.yaml), with the source of each value beside it. Both projects name it in `dispatch/projects.json`, so every dispatch run applies it to a draft that differs. To check or apply it by hand, run `dispatch/dandiset_metadata.py` from the repository root, with `EMBER_DANDI_API_KEY` set to an owner's key.
 
 ```bash
 python3 dispatch/dandiset_metadata.py labs/talmo/code/dandiset_metadata.yaml
@@ -55,20 +55,11 @@ The first command shows what would change. The second saves it and prints the ar
 
 ## Clean-up after a layout change
 
-`dandi upload` never deletes, so files of an earlier output layout stay on the archive beside the new ones. `dispatch/prune_assets.py` deletes them by glob. Without `--apply` it only reports, including any matched file whose content no remaining asset shares.
+`dandi upload` never deletes, so files of an earlier output layout stay on the archive beside the new ones. Each project's `retired` globs in `dispatch/sessions.json` name them. Once the current code has converted and uploaded every session of the project, dispatch deletes the assets they match. `dispatch/prune_assets.py` does the same by hand. Without `--apply` it only reports, including any matched file whose content no remaining asset shares.
 
-The leftovers of the layouts before Request 15 (the top-level `rawbids/`, the derivative's `beh/` folders, the documents under `sourcedata/`, SLAP-2M's `sub-multi`) were deleted on 2026-12-11. The video and pose files among them all had identical copies in the current layout.
+The leftovers of the layouts before Request 15 (the top-level `rawbids/`, the derivative's `beh/` folders, the documents under `sourcedata/`, SLAP-2M's `sub-multi`) were deleted by hand on 2026-12-11. The video and pose files among them all had identical copies in the current layout.
 
-Request 21 moved shared metadata to sidecars at each dataset's root. Once dispatch has reconverted every session, delete the per-file sidecars it no longer writes, for each of `000642` and `000643`:
-
-```bash
-python3 dispatch/prune_assets.py 000643 \
-    --glob 'derivatives/pipeline-luc3d/sub-*/ses-*/*.json' \
-    --glob 'sourcedata/rawbids/sub-*/sub-*_sessions.json' \
-    --glob 'sourcedata/rawbids/sub-*/ses-*/sub-*_scans.json'
-```
-
-Until they are deleted, they override the root sidecars for the files they sit beside.
+Request 21 moved shared metadata to sidecars at each dataset's root. The per-file sidecars it retired are the `retired` globs of both projects, so dispatch deletes them once every session is reconverted. Until then they override the root sidecars for the files they sit beside.
 
 ## The environment
 

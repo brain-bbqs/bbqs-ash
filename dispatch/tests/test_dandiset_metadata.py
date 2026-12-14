@@ -8,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # dispatch/
 
 import dandiset_metadata  # noqa: E402
 
+import dispatch  # noqa: E402
+
 pytestmark = pytest.mark.ai_generated
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +136,20 @@ def test_apply_fails_when_the_archive_finds_the_metadata_invalid(tmp_path, monke
 
     assert exit_code == 1
     assert "invalid: license: bad" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("license_", "expected"), [(["spdx:CC-BY-4.0"], 3), ([], 0)])
+def test_check_exits_3_when_the_draft_differs_and_saves_nothing(tmp_path, archive, license_, expected):
+    path = write_yaml(tmp_path, f'dandisets:\n  "000001":\n    license: {json.dumps(license_)}\n')
+
+    exit_code = dandiset_metadata.main([str(path), "--check"])
+
+    assert exit_code == expected
+    assert [method for method, _, _ in archive] == ["GET"]
+
+
+def test_dispatch_reads_the_same_changes_pending_exit_code():
+    assert dispatch.METADATA_CHANGES_PENDING_EXIT == dandiset_metadata.CHANGES_PENDING_EXIT
 
 
 def test_only_must_name_a_dandiset_of_the_file(tmp_path, archive):

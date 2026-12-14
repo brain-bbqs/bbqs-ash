@@ -87,6 +87,19 @@ def test_non_object_metadata_raises(tmp_path):
         load_registry(path)
 
 
+def test_dandiset_metadata_is_read_when_present(tmp_path):
+    path = write_registry(tmp_path, {"projects": [entry(dandiset_metadata="labs/x/code/dandiset_metadata.yaml")]})
+    (project,) = load_registry(path)
+    assert project.dandiset_metadata == "labs/x/code/dandiset_metadata.yaml"
+
+
+@pytest.mark.parametrize("dandiset_metadata", ["labs/x/code/dandiset_metadata.json", "", 3])
+def test_dandiset_metadata_that_is_not_a_yaml_path_raises(tmp_path, dandiset_metadata):
+    path = write_registry(tmp_path, {"projects": [entry(dandiset_metadata=dandiset_metadata)]})
+    with pytest.raises(RegistryError, match="dandiset_metadata"):
+        load_registry(path)
+
+
 def test_missing_required_field_raises(tmp_path):
     path = write_registry(tmp_path, {"projects": [{"lab": "test-lab", "incoming_dandiset_id": "000001"}]})
     with pytest.raises(RegistryError, match="missing required field"):

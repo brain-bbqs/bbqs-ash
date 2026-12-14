@@ -199,6 +199,17 @@ class TrackingDataset:
         message = f"[{project_key}] Update ingest state"
         run(["git", "commit", "--quiet", "--message", message, "--", *paths], cwd=self.root, dry_run=False)
 
+    def save_record(self, *, record_dir: Path, files: dict[str, str], message: str, dry_run: bool) -> None:
+        """Save a step dispatch performs itself, rather than as a command, as one record of *files*."""
+        relative = record_dir.relative_to(self.root)
+        if dry_run:
+            log.info("[dry-run] would save a record at %s", relative)
+            return
+        record_dir.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            (record_dir / name).write_text(text)
+        run(["datalad", "save", "--message", message, str(relative)], cwd=self.root, dry_run=False)
+
     def new_record_dir(self, *, project_key: str, step: str) -> Path:
         record_dir = self.root / RECORDS_DIRNAME / project_key / f"{utc_stamp()}-{step}"
         return record_dir

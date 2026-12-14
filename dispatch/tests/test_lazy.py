@@ -2,6 +2,7 @@
 
 import json
 import sys
+import types
 import urllib.parse
 from pathlib import Path
 
@@ -70,8 +71,15 @@ class Runner:
         self.events: list[tuple] = []
         self.results: dict[str, dict] = {}
         self.fail_uploads = 0
+        self.metadata_check_status = 0
 
     def __call__(self, cmd, **kwargs):
+        if cmd[:2] == ["apptainer", "exec"] and "--check" in cmd:
+            self.events.append(("metadata-check", cmd[cmd.index("--only") + 1]))
+            return types.SimpleNamespace(returncode=self.metadata_check_status)
+        if cmd[:2] == ["datalad", "containers-run"] and "--apply" in cmd:
+            self.events.append(("metadata-apply", cmd[cmd.index("--only") + 1]))
+            return None
         if "download" in cmd and "dandi" in cmd:
             root = Path(cmd[cmd.index("-o") + 1])
             for url in (token for token in cmd if token.startswith("dandi://")):
@@ -670,3 +678,104 @@ def test_disk_budget_ignores_its_own_and_stale_claims_and_releases(tmp_path, mon
     budget.release(project_key="lab")
 
     assert not (budget.claims_dir / "lab.json").exists()
+
+
+def write_metadata_file(repo_root: Path, /) -> str:
+    path = repo_root / "labs" / "test-lab" / "code" / "dandiset_metadata.yaml"
+    path.write_text('dandisets:\n  "000002":\n    license: ["spdx:CC-BY-4.0"]\n')
+    relative = path.relative_to(repo_root).as_posix()
+    return relative
+
+
+@pytest.mark.parametrize(("check_status", "applied"), [(0, False), (dispatch.METADATA_CHANGES_PENDING_EXIT, True)])
+def test_dandiset_metadata_is_applied_only_when_the_draft_differs(setup, check_status, applied):
+    run, runner, _, tmp_path, _ = setup
+    runner.metadata_check_status = check_status
+    project = make_project(dandiset_metadata=write_metadata_file(tmp_path / "repo"))
+
+    run(project=project)
+
+    metadata_events = [event for event in runner.events if event[0].startswith("metadata")]
+    expected = [("metadata-check", "000002")] + ([("metadata-apply", "000002")] if applied else [])
+    assert metadata_events == expected
+    assert runner.kinds()[: len(expected)] == [kind for kind, _ in expected]
+
+
+def test_a_failed_metadata_check_fails_the_project_after_its_conversions(setup):
+    run, runner, tracking, tmp_path, _ = setup
+    runner.metadata_check_status = 1
+    project = make_project(dandiset_metadata=write_metadata_file(tmp_path / "repo"))
+
+    with pytest.raises(dispatch.MetadataSyncFailed, match="exited 1"):
+        run(project=project)
+
+    assert set(tracking.load_state("test-lab").converted_sessions) == {"ses-new", "ses-old"}
+
+
+def test_skip_upload_leaves_the_dandiset_metadata_alone(setup):
+    run, runner, _, tmp_path, _ = setup
+    project = make_project(dandiset_metadata=write_metadata_file(tmp_path / "repo"))
+
+    run(project=project, skip_upload=True)
+
+    assert not [event for event in runner.events if event[0].startswith("metadata")]
+
+
+RETIRED_SPEC = SessionSpec(include=["raw/*"], retired=["old/*.json"])
+
+
+@pytest.fixture
+def standardized_records(monkeypatch) -> dict[str, list]:
+    """The standardized dandiset's asset records as prune_assets lists them, and the paths it deletes."""
+    archive = {
+        "records": [
+            {"asset_id": "a1", "path": "old/a.json", "modified": "2026-01-01T00:00:00Z", "blob": "b1", "size": 2},
+            {"asset_id": "a2", "path": "sub-ses-new.nwb", "modified": "2026-01-01T00:00:00Z", "blob": "b2", "size": 3},
+        ],
+        "deleted": [],
+    }
+    monkeypatch.setattr(dispatch.prune_assets, "list_asset_records", lambda dandiset_id: list(archive["records"]))
+
+    def fake_delete(*, dandiset_id, records):
+        archive["deleted"] += [record["path"] for record in records]
+        return {}
+
+    monkeypatch.setattr(dispatch.prune_assets, "delete_assets", fake_delete)
+    return archive
+
+
+def test_retired_assets_are_deleted_once_every_session_is_converted(setup, standardized_records):
+    run, _, tracking, _, _ = setup
+
+    run(spec=RETIRED_SPEC)
+
+    assert standardized_records["deleted"] == ["old/a.json"]
+    records = sorted((tracking.root / "records" / "test-lab").glob("*-prune/assets.tsv"))
+    assert len(records) == 1
+    assert records[0].read_text().splitlines()[1] == "old/a.json\t2\tb1\tyes"
+
+
+def test_retired_assets_stay_while_sessions_remain_to_convert(setup, standardized_records):
+    run, _, _, _, _ = setup
+
+    run(spec=RETIRED_SPEC, max_sessions=1)
+
+    assert standardized_records["deleted"] == []
+
+
+def test_a_retired_glob_matching_output_of_the_current_code_deletes_nothing(setup, standardized_records):
+    run, _, _, _, _ = setup
+    standardized_records["records"][0]["modified"] = "2999-01-01T00:00:00Z"
+
+    with pytest.raises(dispatch.PruneFailed, match="match current output"):
+        run(spec=RETIRED_SPEC)
+
+    assert standardized_records["deleted"] == []
+
+
+def test_dry_run_deletes_no_retired_asset(setup, standardized_records):
+    run, _, _, _, _ = setup
+
+    run(spec=RETIRED_SPEC, dry_run=True)
+
+    assert standardized_records["deleted"] == []
