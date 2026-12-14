@@ -159,7 +159,7 @@ def setup(tmp_path, monkeypatch, archive):
     return run, runner, tracking, tmp_path, archive
 
 
-def test_sessions_are_converted_one_at_a_time_newest_first(setup):
+def test_sessions_are_converted_one_at_a_time(setup):
     run, runner, tracking, tmp_path, _ = setup
 
     run()
@@ -180,6 +180,23 @@ def test_sessions_are_converted_one_at_a_time_newest_first(setup):
     assert state.upload_pending is False
 
 
+def test_sessions_are_queued_by_recording_date_not_upload_time(setup):
+    run, runner, _, _, archive = setup
+    archive["000001"] = [
+        asset("raw/pairB/a_20260310_090000.rec/x.rec", modified="2026-01-01T00:00:00Z"),
+        asset("raw/pairA/a_20260306_114321.rec/x.rec", modified="2026-06-01T00:00:00Z"),
+        asset("raw/pairA/a_20260306_093000.rec/x.rec", modified="2026-06-01T00:00:00Z"),
+    ]
+
+    run(spec=SessionSpec(include=["raw/*/*.rec"]))
+
+    assert [event[2] for event in runner.events if event[0] == "download"] == [
+        "raw/pairA/a_20260306_093000.rec/",
+        "raw/pairA/a_20260306_114321.rec/",
+        "raw/pairB/a_20260310_090000.rec/",
+    ]
+
+
 def test_a_second_run_converts_nothing(setup):
     run, runner, _, _, _ = setup
     run()
@@ -190,7 +207,7 @@ def test_a_second_run_converts_nothing(setup):
     assert runner.events == []
 
 
-def test_limit_converts_only_the_newest_sessions(setup):
+def test_limit_converts_only_the_first_sessions_in_the_queue(setup):
     run, runner, tracking, _, _ = setup
 
     run(max_sessions=1)
@@ -293,19 +310,19 @@ def test_a_conversion_that_exits_0_without_output_fails_the_session(setup):
 
 def test_output_left_by_an_earlier_session_does_not_count_for_a_silent_one(setup):
     run, runner, tracking, _, archive = setup
-    runner.results["ses-new"] = "silent"
-    runner.fail_uploads = 3  # ses-old's output stays on disk, pending
+    archive["000001"] = [asset("raw/ses-20250101/a.bin"), asset("raw/ses-20250201/a.bin")]
+    runner.results["ses-20250201"] = "silent"  # recorded later, so converted after ses-20250101
+    runner.fail_uploads = 3  # ses-20250101's output stays on disk, pending
     spec = SessionSpec(
         include=["raw/*"], outputs=[OutputRule(pattern=r"^ses-(?P<label>\w+)$", glob="sub-ses-{label}.nwb")]
     )
-    archive["000001"][1] = asset("raw/ses-new/a.bin", modified="2025-01-01T00:00:00Z")  # converted after ses-old
 
-    with pytest.raises(dispatch.ConversionIncomplete, match="ses-new"):
+    with pytest.raises(dispatch.ConversionIncomplete, match="ses-20250201"):
         run(spec=spec)
 
     state = tracking.load_state("test-lab")
-    assert set(state.unconverted) == {"ses-new"}
-    assert set(state.converted_sessions) == {"ses-old"}
+    assert set(state.unconverted) == {"ses-20250201"}
+    assert set(state.converted_sessions) == {"ses-20250101"}
 
 
 def test_an_unexplained_conversion_failure_stops_the_project(setup, monkeypatch):
@@ -779,3 +796,43 @@ def test_dry_run_deletes_no_retired_asset(setup, standardized_records):
     run(spec=RETIRED_SPEC, dry_run=True)
 
     assert standardized_records["deleted"] == []
+
+
+def remote_session(path: str, /) -> dispatch.RemoteSession:
+    return dispatch.RemoteSession(session_id=path.rsplit("/", 1)[-1], path=path, assets=[asset(f"{path}/a.bin")])
+
+
+def test_never_converted_sessions_come_first_then_reconversions_each_by_recording_date():
+    sessions = [
+        remote_session("raw/experiment_10"),
+        remote_session("raw/20260102_b"),
+        remote_session("raw/experiment_9"),
+        remote_session("raw/20260101_a"),
+        remote_session("raw/20250601_c"),
+    ]
+    state = IngestState()
+    state.mark_converted("20250601_c", source_path="raw/20250601_c", converted_at=None, script_sha256="old-code")
+
+    todo, _ = dispatch.select_sessions(sessions, state=state, current_hash="new-code")
+
+    # Undated sessions follow the dated ones, numbers compared as numbers.
+    assert [session.session_id for session in todo] == [
+        "20260101_a",
+        "20260102_b",
+        "experiment_9",
+        "experiment_10",
+        "20250601_c",
+    ]
+
+
+def test_a_recorded_pattern_reads_dates_the_default_does_not():
+    sessions = [remote_session("raw/07102026-Session1"), remote_session("raw/12312025-Session1")]
+
+    todo, _ = dispatch.select_sessions(
+        sessions,
+        state=IngestState(),
+        current_hash=None,
+        recorded=r"^(?P<month>\d{2})(?P<day>\d{2})(?P<year>\d{4})-Session",
+    )
+
+    assert [session.session_id for session in todo] == ["12312025-Session1", "07102026-Session1"]

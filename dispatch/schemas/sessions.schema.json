@@ -98,6 +98,11 @@
           "default": [],
           "description": "Globs over standardized dandiset paths that the conversion merges into rather than rewrites (such as BIDS participants.tsv). Downloaded into the output before each session converts."
         },
+        "recorded": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Regular expression searched in the session id, whose named groups year, month, day and optionally time (HHMMSS) give the session's recording date. Only needed when the id puts the date in an order dispatch does not read on its own (YYYYMMDD or YYYY-MM-DD, optionally followed by HHMMSS, anywhere in the session's path). Orders the conversion queue."
+        },
         "retired": {
           "type": "array",
           "items": {
