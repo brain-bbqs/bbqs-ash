@@ -640,3 +640,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - The requester signed off on the two edits to `lab-conversion-plan` that shape what a future requester is recommended. The decision guide's Talmo row puts pose in one NWB file per session. A plan step counts a repeated unit over the whole deposit and checks the layout against the viewer the plan names.
 - The pull request description says so. Nothing under `skills/` changed.
+
+---
+
+## Request 34 — A note on Neurosift for the requester
+
+> give me personal note about neurosift
+
+### What happened
+
+- The requester was given a note for their own use, in the session: how to look at a converted session in Neurosift, what its source says to expect, and the two gaps that could be raised with its maintainers. The note is not part of the repository. "What to expect in Neurosift" in `code/README.md` holds the same facts.
+- Nothing in the repository changed apart from this record.
