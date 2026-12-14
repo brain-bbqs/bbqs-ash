@@ -17,6 +17,9 @@
 #                 of labs/talmo/prompts/initial.md. The tables are committed beside this file,
 #                 verbatim. The converter drops their parenthetical remarks and reads a value
 #                 starting with UNKNOWN as missing.
+#   NWB plan      labs/talmo/prompts/nwb-plan.md, approved in Request 26. Each dataset's `nwb` block
+#                 holds what the NWB file of a session needs beyond the BIDS study. Field meanings
+#                 follow the NWB GUIDE, https://nwb-guide.readthedocs.io/
 
 bids_version: "1.11.2"
 bep047_reference: "https://github.com/bids-standard/bids-specification/pull/2231"
@@ -107,11 +110,6 @@ datasets:
       StartTime is 0 for every camera. The dataset card states the cameras are hardware-synchronized,
       and the 3D pose is aligned to the videos by frame index. Cameras of one session can differ in
       length by a few frames. Not part of the BIDS specification.
-    pose_units_3d: "m"
-    pose_2d_description: >-
-      Per-camera 2D SLEAP tracks. The lab README calls them SLEAP predictions and the dataset card
-      calls them identity-proofread. Track order is male then female per the dataset card, which the
-      files themselves do not state (Q10).
     documents:
       - "README.md"
       - "manifest.csv"
@@ -142,6 +140,58 @@ datasets:
           Description: >-
             The 3D pose released with the LUC3D preprint. It was triangulated from all five cameras and
             smoothed over time.
+    nwb:
+      # PROVISIONAL (Q9). NWB requires a timezone on the session start and the deposit gives none.
+      # Both collections were recorded at Princeton (NWB plan, question 8).
+      timezone: "America/New_York"
+      # Preprint, author contributions, quoted above. NWB writes names as "Last, First".
+      experimenter:
+        - "Mimica, Bartul"
+      lab: "Murthy lab"
+      institution: "Princeton University"
+      # Proposed in the NWB plan from the preprint's title and abstract.
+      keywords:
+        - "3D pose estimation"
+        - "multi-animal tracking"
+        - "social behavior"
+        - "SLEAP"
+        - "mouse"
+      # NWB allows one sex per subject and the subject is a pair. The requester chose U (unknown) for
+      # a pair (Request 18). Each animal's sex is in the subject description and in sourcedata/mice.tsv.
+      subject_sex: "U"
+      pose_2d:
+        source_software: "SLEAP"
+        # Used when a file's own provenance names no version or models. Every file checked names
+        # SLEAP 1.3.3 and the two models of models/.
+        source_software_version: "1.3.3"
+        scorer: "250505_195550 centroid and centered-instance models"
+        # PROVISIONAL (Q10). The dataset card gives the track order. The 2D files do not confirm it.
+        description: >-
+          SLEAP predictions of a top-down model with the flow tracker. The lab README calls them
+          SLEAP predictions and the dataset card calls them identity-proofread. This is 2D track
+          {track} of the camera's file. The dataset card says track 0 is always the male and track 1
+          the female, which the 2D files themselves do not state (PROVISIONAL, Q10).
+      pose_3d:
+        # The requester named the pipeline after the LUC3D project (Request 14). The preprint does
+        # not name the tool that triangulated this collection (Q11).
+        source_software: "LUC3D"
+        description: >-
+          The preprint says the 3D was triangulated from all five cameras and smoothed over time. It
+          does not name the tool, so source_software names the LUC3D project that released the data
+          (Q11).
+        unit: "meters"
+        # Lab README: "in meters, translated/rotated into the arena frame". PROVISIONAL (Q15): the
+        # transform from the calibration frame is not in the deposit.
+        reference_frame: >-
+          Arena frame, in metres. z is the height above the arena floor, which is at z = 0, and x and
+          y lie in the floor plane. The lab translated and rotated the triangulated points into this
+          frame. The transform from the frame of the camera calibration is not in the deposit
+          (PROVISIONAL, Q15), so these coordinates cannot be projected into the videos with the
+          camera extrinsics of this file.
+        calibration_note: >-
+          PROVISIONAL (Q15): the deposit does not state the unit of the translation. The calibration's
+          world frame is not the arena frame of the 3D pose in this file, and the transform between
+          them is not in the deposit.
 
   slap-2m:
     layout: slap
@@ -203,7 +253,6 @@ datasets:
       aligned to the videos by frame index. The per-camera timestamps in the file names differ by 6 to
       18 s within a session and are kept in each video's sidecar as SourceTimestamp. Not part of the BIDS
       specification.
-    pose_units_3d: "mm"
     # Lab README, "Videos".
     source_encoding:
       Description: >-
@@ -239,3 +288,54 @@ datasets:
         # triangulated or proofread this collection's 3D (Q11).
         - Name: "LUC3D"
           Description: "The 3D pose released with the LUC3D preprint. It was manually proofread in 3D."
+    nwb:
+      # PROVISIONAL (Q9), as for MouseDyad-10M.
+      timezone: "America/New_York"
+      # Preprint, author contributions, quoted above.
+      experimenter:
+        - "Oline, Stefan N."
+      lab: "Falkner lab"
+      institution: "Princeton University"
+      keywords:
+        - "3D pose estimation"
+        - "multi-animal tracking"
+        - "social behavior"
+        - "SLEAP"
+        - "mouse"
+      # The requester chose O (other) for a cohort (Request 18). One mouse of the collection was
+      # female and the rest male, and the sessions she is in are not recorded (Q14).
+      subject_sex: "O"
+      pose_2d:
+        source_software: "SLEAP"
+        # The proofread files carry no provenance, so no version is recorded. The lab README names
+        # the two models of models/ as this collection's top-down models.
+        scorer: "221106_013736 centroid and 221106_053443 centered-instance models, then manual proofreading"
+        # PROVISIONAL (Q16). Nothing in the files says that track t is one animal throughout.
+        description: >-
+          SLEAP predictions of a top-down model, proofread by hand. This is 2D track {track} of the
+          camera's proofread file. It is taken to be the same animal as 3D track {track}, since the
+          3D was triangulated from the proofread 2D, which the files themselves do not state
+          (PROVISIONAL, Q16).
+      # The side and sideL cameras. Used when a file's own provenance names no version or model.
+      pose_2d_side:
+        source_software: "sleap-nn"
+        source_software_version: "0.2.0"
+        scorer: "260321_155949.bottomup.n=3558"
+      pose_3d:
+        source_software: "LUC3D"
+        description: >-
+          The preprint says the 3D was manually proofread. It does not name the tool that triangulated
+          it, so source_software names the LUC3D project that released the data (Q11).
+        unit: "millimeters"
+        # Lab README: "aligned to the arena (alignment.toml)".
+        reference_frame: >-
+          Arena frame, in millimetres. The lab aligned the triangulated points to the arena with the
+          rotation and translation of the session's alignment file, kept beside this file as
+          {alignment_file}.
+        # Lab README: "points3d.h5 tracks: (frames, animals, 15, xyz) in mm, camera frame".
+        calibration_reference_frame: >-
+          Calibration frame, in millimetres. This is the world frame of the camera calibration, in
+          which the rotation and translation of each CalibratedCamera of this file are expressed.
+        calibration_note: >-
+          The translation is in millimetres. The calibration's world frame is the frame of the 3D
+          series in the MultiCameraPoseEstimation_track<t>_calibrationframe containers.

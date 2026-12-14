@@ -1,7 +1,9 @@
 """Integration tests for ``code/convert_luc3d_to_bids.py``.
 
 Runs the converter on the committed mock of dandiset 000641 (``tests/example_raw/``) and compares the
-study it writes against the committed golden tree (``tests/expected_output/<dataset>/``).
+study it writes against the committed golden tree (``tests/expected_output/<dataset>/``). The NWB files
+are compared through their outline (``tests/expected_nwb.json``, see ``tests/nwb_summary.py``), since
+HDF5 bytes are not stable. ``tests/test_nwb.py`` checks their contents against the source files.
 
 ``ffprobe`` is provided by the PyAV-backed ``tests/ffprobe_shim.py``, so the run needs no system FFmpeg.
 Regenerate the fixtures after an intended change with ``python3 tests/generate_fixtures.py``.
@@ -17,13 +19,16 @@ import pytest
 
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS.parent / "code"))
+sys.path.insert(0, str(TESTS))
 
 import convert_luc3d_to_bids as conv  # noqa: E402
+from nwb_summary import summarize_output_tree  # noqa: E402
 
 pytestmark = pytest.mark.ai_generated
 
 EXAMPLE_RAW = TESTS / "example_raw"
 EXPECTED_OUTPUT = TESTS / "expected_output"
+EXPECTED_NWB = TESTS / "expected_nwb.json"
 SHIM = TESTS / "ffprobe_shim.py"
 CONFIG = TESTS.parent / "code" / "config.yaml"
 TABLES = sorted((TESTS / "tables").glob("*.tsv"))
@@ -55,7 +60,9 @@ def test_conversion_matches_expected_output(dataset, tmp_path):
     exit_code = convert(dataset=dataset, output=output)
 
     assert exit_code == 0
-    assert relative_files(output) == relative_files(expected_root)
+    produced_files = relative_files(output)
+    assert {name for name in produced_files if not name.endswith(".nwb")} == relative_files(expected_root)
+    assert summarize_output_tree(output) == json.loads(EXPECTED_NWB.read_text())[dataset]
     for relative in sorted(relative_files(expected_root)):
         produced, expected = output / relative, expected_root / relative
         if relative.endswith(".json"):

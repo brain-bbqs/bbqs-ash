@@ -3,3 +3,4 @@
 *_pose.*
 *_calibration.*
 /calibration.json
+*.nwb

@@ -47,6 +47,8 @@ facts that survive enrichment (cohort/subject and session), state what an
 events-only or media-only output contains, and define how a later rerun adds
 missing modalities without renaming or duplicating existing outputs.
 
+Before a repeated unit of the source (a track, a trial, a region of interest) gets an output object of its own, count it over every file of the deposit, not a sample. When the plan names a viewer as its goal, check the layout against that viewer before sign-off: which types it has a view for, how many children of a group it lists, and how it follows a relative `external_file`. Talmo's plan gave each side-camera track a container. The deposit held 16,898 of them, and Neurosift lists 200 children of a group.
+
 Derive the identity rules while doing this: how the subject label and the session label are computed from the tree, and what sanitization applies (DANDI labels are alphanumeric). Present these as documented decisions that are easy to change, and plan for each to live in a single function once they reach code (Kemere's `derive_session_label` is the precedent).
 
 ## Step 3: Draft the expected output example
