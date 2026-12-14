@@ -201,7 +201,8 @@ def build_dyad(root: Path, /) -> None:
     (session / "20250908_152229" / "notes.txt").write_text("A file no mapping rule covers.\n")
     (root / "README.md").write_text("# MouseDyad-10M\n\nMock of the lab README for the integration test.\n")
     (root / "manifest.csv").write_text("path,size_bytes,category\nREADME.md,1,metadata\n")
-    (root / "qc_sessions.csv").write_text("session,track_names\n20250827_141755,181321_0|181313_3\n")
+    # The real tables end in an issues column that is empty in every row.
+    (root / "qc_sessions.csv").write_text("session,track_names,issues\n20250827_141755,181321_0|181313_3,\n")
     # One count is wrong on purpose, to exercise the frame-count cross-check.
     (root / "qc_views.csv").write_text(
         "session,camera,video_nb_frames\n"
@@ -260,7 +261,7 @@ def build_slap(root: Path, /) -> None:
     (root / "master_sheet_side_model.tsv").write_text(header + row)
     (root / "README.md").write_text("# SLAP-2M\n\nMock of the lab README for the integration test.\n")
     (root / "manifest.csv").write_text("path,size_bytes,category\nREADME.md,1,metadata\n")
-    (root / "qc_sessions.csv").write_text(f"idx,session\n0,{folder}\n")
+    (root / "qc_sessions.csv").write_text(f"idx,session,issues\n0,{folder},\n")
     (root / "qc_views.csv").write_text(
         f"idx,session,camera,video_nb_frames\n0,{folder},back,{FRAMES}\n1,{folder},side,{FRAMES}\n"
     )

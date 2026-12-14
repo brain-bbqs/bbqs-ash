@@ -48,6 +48,8 @@ dispatch/
   images.py          Resolves an image tag to the digest it currently points at
   record_run.py      Runs a conversion inside its container and writes its output manifest
   commands.py        The one subprocess runner, honoring --dry-run
+  dandiset_metadata.py  Sets a dandiset's metadata from a lab's YAML file (run by hand, see below)
+  prune_assets.py    Deletes assets an earlier output layout left behind (run by hand, see below)
   containers/        dandi.Dockerfile -- the portable dandi CLI runtime the
                        download/upload steps run inside (see container_images.yml)
   envs/              Python env declaration (pytest) for dispatch.py itself
@@ -227,6 +229,14 @@ Each command names the lab's subject tables in `labs/talmo/code/*.tsv` through `
 Each session downloads with its collection's root files and `models/` (`context`), which the converter copies into the output. `participants.tsv` and each `sessions.tsv` are fetched first (`seed`), since the converter merges new rows into them. Each standardized dandiset receives a full copy of its videos (105.5 GB and 188.9 GB).
 Both use the default `upload_validation`. Whether DANDI accepts a BIDS study dataset with native-format pose derivatives is unconfirmed until the first real upload, so the projects are **not yet proven for a real cron run**. Keep the runner off them with `--only` until someone has watched one upload. The image exists on GHCR only after the first merge to main.
 Open questions that still affect the output are tracked in `labs/talmo/OPEN_QUESTIONS.md`.
+Their dandiset metadata comes from `labs/talmo/code/dandiset_metadata.yaml`. The leftovers of their earlier layouts were deleted with `prune_assets.py` on 2026-12-11. The per-file sidecars the converter stopped writing in Request 21 are to be deleted the same way once every session is reconverted. `labs/talmo/README.md` gives the command.
+
+## Dandiset metadata and leftover assets
+
+Two tools here are run by hand, not by the cron. Both use the archive API with `EMBER_DANDI_API_KEY`, and both only report unless given `--apply`. The first needs the `tools` extra (PyYAML).
+
+- `dandiset_metadata.py <file>` sets the metadata of each dandiset a lab's `labs/<lab>/code/dandiset_metadata.yaml` names, such as its license, contributors and anatomy. Each field given replaces that field of the draft whole, and the archive's verdict is printed after saving. Keep the file out of every `convert_command`, so that editing it never reconverts a session. `tests/test_dandiset_metadata.py` checks that each committed file names only standardized dandisets of its own lab. Talmo has the first one.
+- `prune_assets.py <dandiset> --glob <glob>` deletes the assets the globs match. `dandi upload` never deletes, so a converter whose output layout changes leaves the old files on the archive beside the new ones. The report lists any matched asset whose content no remaining asset shares, so a glob that would delete the only copy of something shows up before anything is deleted.
 
 ## Tests
 

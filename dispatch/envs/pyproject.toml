@@ -21,9 +21,14 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
+# dandiset_metadata.py reads its metadata files as YAML. Nothing the cron runs needs it.
+tools = [
+  "PyYAML>=6",
+]
 test = [
   "pytest>=7",
   "jsonschema>=4",  # validates projects.json/sessions.json against dispatch/schemas/*.json in tests
+  "PyYAML>=6",
 ]
 
 [tool.hatch.build.targets.wheel]

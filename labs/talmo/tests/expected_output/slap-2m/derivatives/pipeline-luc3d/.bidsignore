@@ -2,3 +2,4 @@
 /mouse_skeleton.toml
 *_pose.*
 *_calibration.*
+/calibration.json
