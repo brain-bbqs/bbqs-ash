@@ -6,8 +6,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # dispatch/
 
+from prune_assets import match_path  # noqa: E402
+from registry import load_registry  # noqa: E402
 from remote import RemoteAsset, discover_remote_sessions, published_sessions  # noqa: E402
 from sessions import SessionSpec, SessionSpecError, discover_sessions, load_session_specs  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 pytestmark = pytest.mark.ai_generated
 
@@ -16,6 +20,23 @@ def test_load_session_specs_reads_the_committed_sessions_json():
     specs = load_session_specs(Path(__file__).resolve().parents[1] / "sessions.json")
     assert specs["kemere"].include == ["sourcedata/raw/*-Session*"]
     assert specs["kemere"].exclude == []
+
+
+def test_retired_globs_match_no_file_the_current_code_writes():
+    """A lab's committed expected output is what its current code writes, so no retired glob may match it."""
+    projects = load_registry(REPO_ROOT / "dispatch" / "projects.json")
+    specs = load_session_specs(REPO_ROOT / "dispatch" / "sessions.json")
+    for project in projects:
+        retired = specs[project.key].retired
+        if not retired:
+            continue
+        expected = REPO_ROOT / "labs" / project.lab / "tests" / "expected_output" / (project.project or "")
+        assert expected.is_dir(), f"{project.key} retires files but has no expected output at {expected}"
+        paths = [path.relative_to(expected).as_posix() for path in expected.rglob("*") if path.is_file()]
+
+        overlap = [path for path in paths if any(match_path(pattern=glob, path=path) for glob in retired)]
+
+        assert overlap == [], project.key
 
 
 def test_load_session_specs_requires_non_empty_include(tmp_path):
@@ -83,7 +104,7 @@ def test_load_session_specs_reads_the_committed_suthana_seeber_2024_entry():
     assert specs["suthana/seeber-2024"].include == ["sourcedata/raw/Seeber_etal_2024_data_code"]
 
 
-def test_load_session_specs_reads_context_outputs_and_seed(tmp_path):
+def test_load_session_specs_reads_context_outputs_seed_and_retired(tmp_path):
     path = tmp_path / "sessions.json"
     path.write_text(
         json.dumps(
@@ -94,6 +115,7 @@ def test_load_session_specs_reads_context_outputs_and_seed(tmp_path):
                         "context": ["../Videos"],
                         "outputs": [{"pattern": "(?P<n>\\d+)", "glob": "sub-*/*_ses-{n}.nwb", "count": 2}],
                         "seed": ["participants.tsv"],
+                        "retired": ["sub-*/ses-*/*.json"],
                     }
                 }
             }
@@ -106,6 +128,7 @@ def test_load_session_specs_reads_context_outputs_and_seed(tmp_path):
     assert spec.outputs[0].count == 2
     assert spec.outputs[0].output_glob("rec_17") == "sub-*/*_ses-17.nwb"
     assert spec.seed == ["participants.tsv"]
+    assert spec.retired == ["sub-*/ses-*/*.json"]
 
 
 @pytest.mark.parametrize(

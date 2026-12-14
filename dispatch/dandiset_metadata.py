@@ -7,8 +7,9 @@ draft whole. Fields not given keep their current value. Other top-level keys are
 the dandisets share. Fields the archive computes itself, such as ``citation`` or ``access``, are refused.
 
 Without ``--apply`` it prints what would change and changes nothing. With it, each changed draft is
-saved, and the archive's verdict on the saved metadata is printed. The exit code is nonzero when the
-archive finds the metadata invalid.
+saved, and the archive's verdict on the saved metadata is printed. The exit code is 1 when the archive
+finds the metadata invalid. ``--check`` changes nothing and exits 3 when some draft differs from the file,
+which is how dispatch decides whether a run needs to apply it.
 
 Example CLI usage (from the repository root)
 --------------------------------------------
@@ -48,6 +49,7 @@ COMPUTED_FIELDS = {
 }
 DANDISET_ID = re.compile(r"^\d{6}$")
 VALIDATION_WAIT_SECONDS = 60
+CHANGES_PENDING_EXIT = 3
 
 
 def load_targets(path: Path, /) -> dict[str, dict[str, Any]]:
@@ -107,15 +109,16 @@ def wait_for_verdict(dandiset_id: str, /) -> dict[str, Any]:
         time.sleep(3)
 
 
-def sync_dandiset(*, dandiset_id: str, fields: dict[str, Any], apply: bool) -> bool:
-    """Print and, with ``apply``, save the changes to one dandiset. Returns whether its metadata is valid."""
+def sync_dandiset(*, dandiset_id: str, fields: dict[str, Any], apply: bool) -> tuple[bool, bool]:
+    """Print and, with ``apply``, save the changes to one dandiset. Returns whether anything differed, and
+    whether the metadata saved is valid."""
     current = fetch_draft(dandiset_id)
     changed = changed_fields(current=current, fields=fields)
     print(f"== {dandiset_id} ({current.get('name')}): {len(changed)} field(s) to change")
     for name in changed:
         print(describe_change(name=name, before=current.get(name), after=fields[name]))
     if not changed or not apply:
-        return True
+        return bool(changed), True
 
     save_draft(dandiset_id=dandiset_id, metadata={**current, **fields})
     info = wait_for_verdict(dandiset_id)
@@ -123,15 +126,18 @@ def sync_dandiset(*, dandiset_id: str, fields: dict[str, Any], apply: bool) -> b
     print(f"   saved. Archive status: {info.get('status')}")
     for error in errors:
         print(f"   invalid: {error.get('field')}: {error.get('message')}")
-    valid = not errors
-    return valid
+    return True, not errors
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("file", type=Path, help="YAML file with a `dandisets` mapping.")
     parser.add_argument("--only", action="append", default=[], help="Dandiset id to restrict to. Repeatable.")
-    parser.add_argument("--apply", action="store_true", help="Save the changes. Without it nothing is changed.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="Save the changes. Without it nothing is changed.")
+    mode.add_argument(
+        "--check", action="store_true", help=f"Exit {CHANGES_PENDING_EXIT} when some draft differs, changing nothing."
+    )
     return parser
 
 
@@ -147,7 +153,9 @@ def main(argv: list[str] | None = None, /) -> int:
         sync_dandiset(dandiset_id=dandiset_id, fields=fields, apply=args.apply)
         for dandiset_id, fields in selected.items()
     ]
-    exit_code = 0 if all(results) else 1
+    if not all(valid for _, valid in results):
+        return 1
+    exit_code = CHANGES_PENDING_EXIT if args.check and any(changed for changed, _ in results) else 0
     return exit_code
 
 

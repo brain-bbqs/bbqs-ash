@@ -97,6 +97,15 @@
           },
           "default": [],
           "description": "Globs over standardized dandiset paths that the conversion merges into rather than rewrites (such as BIDS participants.tsv). Downloaded into the output before each session converts."
+        },
+        "retired": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [],
+          "description": "Globs over standardized dandiset paths that earlier code wrote and the current code no longer does. Once every session is converted by the current code, a lazy run deletes the matching assets from the standardized dandiset. A glob matching an asset uploaded since the current code's first conversion stops the deletion, since it would match current output. '**' matches any number of path segments."
         }
       }
     }

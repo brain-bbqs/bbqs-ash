@@ -13,7 +13,8 @@ LABEL org.opencontainers.image.description="Portable dandi CLI runtime for dispa
 
 # Alongside the dandi CLI itself, the dispatch `test` extra (pytest +
 # jsonschema) is installed so this same image can also run dispatch's test
-# suite against mounted code. Publishing the image is gated on that suite
+# suite against mounted code. The `tools` extra (PyYAML) is what
+# dispatch/dandiset_metadata.py needs, which dispatch runs in this image. Publishing the image is gated on that suite
 # (see .github/workflows/container_images.yml), mirroring the lab images.
 #
 # The dandi floor is the only version constraint here. Every download
@@ -24,7 +25,7 @@ LABEL org.opencontainers.image.description="Portable dandi CLI runtime for dispa
 # floor makes a build fail loudly rather than resolve back to a dandi
 # without the fix.
 COPY envs/pyproject.toml /tmp/build/pyproject.toml
-RUN pip install --no-cache-dir "dandi>=0.78.0" "/tmp/build[test]" \
+RUN pip install --no-cache-dir "dandi>=0.78.0" "/tmp/build[test,tools]" \
     && rm -rf /tmp/build
 
 CMD ["dandi", "--version"]
