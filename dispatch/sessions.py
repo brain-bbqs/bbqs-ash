@@ -35,7 +35,8 @@ class SessionSpec:
     in the standardized dandiset, or just written by its conversion. ``seed`` globs name standardized files a
     conversion merges into rather than rewrites, fetched before it runs. ``retired`` globs name standardized
     files earlier code wrote and the current code no longer does, deleted once every session is converted by
-    the current code.
+    the current code. ``recorded`` is a regular expression reading the recording date from the session id,
+    for ids that put it in an order ``remote.recorded_at`` does not read on its own.
     """
 
     include: list[str]
@@ -44,6 +45,7 @@ class SessionSpec:
     outputs: list[OutputRule] = field(default_factory=list)
     seed: list[str] = field(default_factory=list)
     retired: list[str] = field(default_factory=list)
+    recorded: str | None = None
 
 
 def load_session_specs(path: Path) -> dict[str, SessionSpec]:
@@ -68,6 +70,7 @@ def load_session_specs(path: Path) -> dict[str, SessionSpec]:
             outputs=outputs,
             seed=list(raw.get("seed", [])),
             retired=list(raw.get("retired", [])),
+            recorded=raw.get("recorded"),
         )
     return specs
 

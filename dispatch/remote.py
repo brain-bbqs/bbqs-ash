@@ -22,11 +22,18 @@ import re
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 DANDI_API_URL = "https://api-dandi.emberarchive.org/api"
 DANDI_API_KEY_ENV_VAR = "EMBER_DANDI_API_KEY"
 PAGE_SIZE = 1000
+# A recording date in a session's path, as YYYYMMDD or YYYY-MM-DD, optionally followed by an HHMMSS time.
+# Digits on either side rule out picking a date out of a longer number, such as Talmo SLAP's MMDDYYYYHHMMSS.
+RECORDING_DATE = re.compile(
+    r"(?<!\d)(?P<year>(?:19|20)\d{2})(?P<sep>-?)(?P<month>\d{2})(?P=sep)(?P<day>\d{2})"
+    r"(?:[T_-]?(?P<time>\d{6}))?(?!\d)"
+)
 
 
 @dataclass(frozen=True)
@@ -83,6 +90,41 @@ class RemoteSession:
             digest.update(f"{asset.path}\0{asset.size}\0{asset.modified}\n".encode())
         fingerprint = digest.hexdigest()
         return fingerprint
+
+
+def recorded_at(session: RemoteSession, /, *, pattern: str | None = None) -> datetime | None:
+    """When the session was recorded, or None when its path names no date.
+
+    With *pattern*, a regular expression searched in the session id whose named groups ``year``, ``month``,
+    ``day`` and optionally ``time`` (HHMMSS) give the date. Without it, the last valid date in the session's
+    path, so the session's own name wins over a date-named folder above it.
+    """
+    if pattern is not None:
+        candidates = [match for match in [re.search(pattern, session.session_id)] if match is not None]
+    else:
+        candidates = list(RECORDING_DATE.finditer(session.path))[::-1]
+    for match in candidates:
+        fields = match.groupdict()
+        time = fields.get("time") or "000000"
+        try:
+            when = datetime(
+                int(fields["year"]),
+                int(fields["month"]),
+                int(fields["day"]),
+                int(time[0:2]),
+                int(time[2:4]),
+                int(time[4:6]),
+            )
+        except ValueError:
+            continue
+        return when
+    return None
+
+
+def natural_key(text: str, /) -> list[str | int]:
+    """Sorts numbered names by number, so experiment_99 comes before experiment_100."""
+    parts = [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]
+    return parts
 
 
 def api_request(*, path: str, method: str = "GET", body: Any = None) -> Any:
