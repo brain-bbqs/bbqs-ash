@@ -651,3 +651,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 
 - The requester was given a note for their own use, in the session: how to look at a converted session in Neurosift, what its source says to expect, and the two gaps that could be raised with its maintainers. The note is not part of the repository. "What to expect in Neurosift" in `code/README.md` holds the same facts.
 - Nothing in the repository changed apart from this record.
+
+---
+
+## Request 35 — Conflicts on the pull request
+
+> conflicts https://github.com/brain-bbqs/bbqs-ash/pull/88
+
+### What happened
+
+- #85 and #86 had just been merged into `main`, and GitHub had rebased this branch onto it. No conflict was left. The rebased branch held the same tree as before, sat 21 commits ahead of `main` and none behind, and a test merge into `main` was clean.
+- The pull request description lost its note about the stack, which no longer exists.
