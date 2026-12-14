@@ -629,3 +629,14 @@ Setting up the Talmo lab conversion. One incoming dandiset (`000641`) holds two 
 ### What happened
 
 - The pull request description now names the skill changes, with the lines that say which procedure and which skill versions suggested them. Two of the changes stay marked there for the requester's sign-off.
+
+---
+
+## Request 33 — Both strategy-level skill edits are signed off
+
+> Sign off both
+
+### What happened
+
+- The requester signed off on the two edits to `lab-conversion-plan` that shape what a future requester is recommended. The decision guide's Talmo row puts pose in one NWB file per session. A plan step counts a repeated unit over the whole deposit and checks the layout against the viewer the plan names.
+- The pull request description says so. Nothing under `skills/` changed.
