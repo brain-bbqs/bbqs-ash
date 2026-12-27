@@ -18,17 +18,24 @@ Run with::
 
 from __future__ import annotations
 
+import concurrent.futures
+import errno
+import hashlib
+import os
 import shutil
 import sys
 from pathlib import Path
 
+import pandas
 import pynwb
 import pytest
+import yaml
 
 TESTS = Path(__file__).resolve().parent
 CODE = TESTS.parent / "code"
 sys.path.insert(0, str(CODE))
 
+import _suthana_in_lab_to_nwb  # noqa: E402
 import batch_convert  # noqa: E402
 
 sys.path.insert(0, str(TESTS))
@@ -178,7 +185,7 @@ def test_convert_batch_overwrite_reconverts(sample_incoming, tmp_path):
 
 
 def test_convert_batch_reports_an_unknown_subject(sample_incoming, tmp_path, capsys):
-    """A .mat naming a subject the config doesn't describe fails that file only."""
+    """A .mat the config doesn't describe fails that file only."""
     stray = sample_incoming / "sourcedata" / "raw" / "sample-2"
     stray.mkdir(parents=True)
     (stray / "broken.mat").write_text("not an hdf5 file")
@@ -192,6 +199,112 @@ def test_convert_batch_reports_an_unknown_subject(sample_incoming, tmp_path, cap
     assert exit_code == 1
     assert "FAILED" in capsys.readouterr().err
     assert (tmp_path / "standardized" / EXPECTED_NWB).is_file() is True
+
+
+def test_convert_batch_names_no_raw_file(sample_incoming, tmp_path, capfd, monkeypatch):
+    """What the driver prints is published. One file converts. The other two
+    fail with their path in the error, one when it is identified and one during
+    its conversion."""
+    session = sample_incoming / "sourcedata" / "raw" / "sample-1"
+    (session / generate_fixtures.MAT_FILENAME).rename(session / "rawname1_data.mat")
+    (session / "rawname2_data.mat").symlink_to("missing")
+    (session / "rawname3_data.mat").write_text("described in the config")
+    cfg = yaml.safe_load(CONFIG.read_text())
+    cfg["subjects"]["S3"]["raw_sha256"] = hashlib.sha256((session / "rawname3_data.mat").read_bytes()).hexdigest()
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(cfg))
+    convert_subject = batch_convert.convert_subject
+
+    def convert_or_fail(*, mat_path, paper_id, **arguments):
+        if paper_id == "S3":
+            raise OSError(errno.EIO, "Input/output error", str(mat_path))
+        convert_subject(mat_path=mat_path, paper_id=paper_id, **arguments)
+
+    # Threads instead of processes, which would not see the replaced function.
+    monkeypatch.setattr(batch_convert, "convert_subject", convert_or_fail)
+    monkeypatch.setattr(
+        concurrent.futures,
+        "ProcessPoolExecutor",
+        lambda max_workers, mp_context: concurrent.futures.ThreadPoolExecutor(max_workers),
+    )
+
+    exit_code = batch_convert.convert_batch(
+        incoming_dir=sample_incoming,
+        standardized_dir=tmp_path / "standardized",
+        config_path=config_path,
+    )
+
+    captured = capfd.readouterr()
+    assert exit_code == 1
+    assert "Converted S1 -> " in captured.out
+    assert "FAILED: raw file 2 of 3: [Errno 2] No such file or directory" in captured.err
+    assert "FAILED: raw file of S3: [Errno 5] Input/output error" in captured.err
+    assert "rawname" not in captured.out + captured.err
+
+
+def test_convert_batch_keeps_participants_apart(tmp_path, monkeypatch, capfd):
+    """Each output holds the recording, start time and details of its own
+    participant. No output and no message names a raw file."""
+    incoming = tmp_path / "incoming"
+    incoming.mkdir()
+    cfg = yaml.safe_load(CONFIG.read_text())
+    del cfg["subjects"]["S5"]["raw_sha256"]  # a participant whose recording is still to come
+    # The raw files sort in the opposite order of the participants.
+    recordings = {
+        "S2": ("rawname2.mat", 20.0, "2024-02-01 09:00:00"),
+        "S3": ("rawname1.mat", 30.0, "2024-03-01 09:00:00"),
+    }
+    for paper_id, (name, sample_rate, _) in recordings.items():
+        monkeypatch.setattr(generate_fixtures, "SAMPLE_RATE", sample_rate)
+        generate_fixtures.build_mat(incoming / name)
+        cfg["subjects"][paper_id]["raw_sha256"] = hashlib.sha256((incoming / name).read_bytes()).hexdigest()
+    (incoming / generate_fixtures.RUNTIMES_FILENAME).write_text(
+        "Subject_S1,Subject_S2,Subject_S3\n"
+        "2024-01-01 09:00:00,2024-02-01 09:00:00,2024-03-01 09:00:00\n"
+        "2024-01-01 09:30:00,2024-02-01 09:30:00,2024-03-01 09:30:00\n"
+    )
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(cfg))
+    standardized = tmp_path / "standardized"
+
+    exit_codes = [
+        batch_convert.convert_batch(incoming_dir=incoming, standardized_dir=standardized, config_path=config_path)
+        for _ in ("converts", "skips")
+    ]
+
+    captured = capfd.readouterr()
+    assert exit_codes == [0, 0]
+    assert captured.out.count("Exists, skipping") == 2
+    assert "rawname" not in captured.out + captured.err
+    for paper_id, (_, sample_rate, recorded) in recordings.items():
+        out_nwb = batch_convert.output_path(standardized_dir=standardized, paper_id=paper_id)
+        offset = _suthana_in_lab_to_nwb.deidentification_offset(subject_id=paper_id, cfg=cfg)
+        with pynwb.NWBHDF5IO(out_nwb, "r") as io:
+            nwbfile = io.read()
+            assert nwbfile.subject.subject_id == paper_id
+            assert nwbfile.subject.age == cfg["subjects"][paper_id]["age"]
+            assert nwbfile.subject.sex == cfg["subjects"][paper_id]["sex"]
+            assert nwbfile.processing["iEEG"]["Processed iEEG Segment 01"].rate == sample_rate
+            assert nwbfile.session_start_time == pandas.Timestamp(recorded, tz=cfg["timezone"]) + offset
+        content = out_nwb.read_bytes()
+        assert b"rawname" not in content
+        assert generate_fixtures.SUBJECT_ID.encode() not in content
+
+
+@pytest.mark.parametrize(
+    "name", [b"rawname", b"raw\\name", b"raw\tname", b"raw'\"name", "raw\u200bname".encode(), b"raw\xffname"]
+)
+def test_without_raw_name_finds_an_escaped_name(name):
+    folder = Path("/incoming")
+    mat_path = folder / (os.fsdecode(name) + ".mat")
+    escaped = str(FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(mat_path)))
+    undecodable = os.fsencode(mat_path).decode(errors="replace")
+    message = f"{escaped}; {undecodable}; {mat_path.name}; {mat_path.stem}"
+
+    text = batch_convert.without_raw_name(message, mat_path=mat_path, label="S1")
+
+    assert "raw" not in text
+    assert "name" not in text
 
 
 def test_convert_batch_empty_input(tmp_path, capsys):

@@ -88,12 +88,24 @@ def nwbfile(tmp_path_factory, cfg):
     out_nwb = tmp_path_factory.mktemp("converted") / "sub-S1_ses-inlab_behavior+ecephys.nwb"
     _suthana_in_lab_to_nwb.convert_subject(
         mat_path=EXAMPLE_MAT,
+        paper_id=_suthana_in_lab_to_nwb.paper_id_for(mat_path=EXAMPLE_MAT, cfg=cfg),
         runtimes_path=EXAMPLE_RUNTIMES,
         out_nwb=out_nwb,
         cfg=cfg,
     )
     with pynwb.NWBHDF5IO(out_nwb, "r") as io:
         yield io.read()
+
+
+def test_a_raw_file_the_config_does_not_describe_is_refused(cfg, tmp_path):
+    """The message names the digest to add to the config, not the file."""
+    changed = tmp_path / "some_raw_name.mat"
+    changed.write_bytes(EXAMPLE_MAT.read_bytes() + b"\0")
+
+    with pytest.raises(ValueError, match="no raw file with SHA-256 [0-9a-f]{64}") as raised:
+        _suthana_in_lab_to_nwb.paper_id_for(mat_path=changed, cfg=cfg)
+
+    assert changed.stem not in str(raised.value)
 
 
 def test_session_metadata(nwbfile, cfg):
@@ -106,8 +118,8 @@ def test_session_metadata(nwbfile, cfg):
 
 
 def test_subject_metadata_comes_from_the_config_entry(nwbfile, cfg):
-    expected = cfg["subjects"][generate_fixtures.SUBJECT_ID]
-    assert nwbfile.subject.subject_id == expected["paper_id"]
+    expected = cfg["subjects"][generate_fixtures.PAPER_ID]
+    assert nwbfile.subject.subject_id == generate_fixtures.PAPER_ID
     assert nwbfile.subject.age == expected["age"]
     assert nwbfile.subject.sex == expected["sex"]
     assert nwbfile.subject.species == cfg["subject"]["species"]
@@ -152,17 +164,17 @@ def test_electrode_table_holds_both_arrays(nwbfile, cfg):
 
 
 def test_ieeg_electrode_locations_come_from_the_subject_entry(nwbfile, cfg):
-    expected = cfg["subjects"][generate_fixtures.SUBJECT_ID]["ieeg_channels"]
+    expected = cfg["subjects"][generate_fixtures.PAPER_ID]["ieeg_channels"]
     locations = list(nwbfile.electrodes["location"][:IEEG_CHANNEL_COUNT])
     assert locations == expected
 
 
-@pytest.mark.parametrize("subject_id", ["ID02", "ID03"])
-def test_empty_ieeg_channel_entries_get_a_placeholder_location(cfg, subject_id):
+@pytest.mark.parametrize("paper_id", ["S2", "S3"])
+def test_empty_ieeg_channel_entries_get_a_placeholder_location(cfg, paper_id):
     """An empty ieeg_channels entry still occupies a row (see config.yaml),
     but pynwb rejects an empty location outright, so it must become some
     non-empty placeholder rather than reach add_electrode as-is."""
-    ieeg_channels = cfg["subjects"][subject_id]["ieeg_channels"]
+    ieeg_channels = cfg["subjects"][paper_id]["ieeg_channels"]
     assert "" in ieeg_channels, "fixture must exercise the empty-entry case"
 
     mock_nwbfile = pynwb.testing.mock.file.mock_NWBFile()

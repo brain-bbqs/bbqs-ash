@@ -59,7 +59,7 @@ Inside one `.mat` file:
 ```
 Trajectories/
 ├── Fs                            sampling rate, shared by every modality
-├── Subject_ID                    raw subject id, e.g. ID01
+├── Subject_ID                    raw subject id (not read)
 └── recordings/                   each entry is (n_segments, 1) cell of refs
     ├── gaze                      → (2, n_samples) gaze x/y in pixels
     ├── head_rotation             → data (3, n_samples) + hdr column labels

@@ -20,6 +20,7 @@ Run with::
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import h5py
@@ -235,6 +236,8 @@ def main():
     build_runtimes(runtimes_path)
     print(f"Wrote {mat_path}")
     print(f"Wrote {runtimes_path}")
+    digest = hashlib.sha256(mat_path.read_bytes()).hexdigest()
+    print(f"Set raw_sha256 of {PAPER_ID} in tests/config.yaml to {digest}")
 
 
 if __name__ == "__main__":

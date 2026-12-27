@@ -139,10 +139,21 @@ def deidentification_offset(*, subject_id, cfg):
     return offset
 
 
-def read_subject_id(mat_file, /):
-    """The raw subject id (e.g. ``ID01``) stored in the ``Trajectories`` struct."""
-    subject_id = decode_matlab_string(mat_file["Trajectories"]["Subject_ID"][()])
-    return subject_id
+def paper_id_for(*, mat_path, cfg):
+    """The de-identified label of the participant whose raw file *mat_path* is.
+
+    The config lists each raw file by its SHA-256 digest, so a renamed upload
+    is still recognized.
+    """
+    digest = hashlib.sha256()
+    with open(mat_path, "rb") as file:
+        while chunk := file.read(1 << 20):
+            digest.update(chunk)
+    raw_sha256 = digest.hexdigest()
+    matching = [paper_id for paper_id, subject in cfg["subjects"].items() if subject.get("raw_sha256") == raw_sha256]
+    if not matching:
+        raise ValueError(f"the config describes no raw file with SHA-256 {raw_sha256}")
+    return matching[0]
 
 
 def segment_start_times(*, runtimes_path, paper_id, cfg):
@@ -155,7 +166,7 @@ def segment_start_times(*, runtimes_path, paper_id, cfg):
     runtimes = pandas.read_csv(runtimes_path)
     matching = [column for column in runtimes.columns if paper_id in column]
     if not matching:
-        raise ValueError(f"{runtimes_path} has no column for subject {paper_id!r}")
+        raise ValueError(f"{RUNTIMES_FILENAME} has no column for subject {paper_id!r}")
     timezone = cfg.get("timezone", "America/Los_Angeles")
     times = pandas.to_datetime(runtimes[matching[0]]).dt.tz_localize(timezone)
     offset = deidentification_offset(subject_id=paper_id, cfg=cfg)
@@ -331,16 +342,16 @@ BUTTON_COLUMNS = [
 ]
 
 
-def build_nwb(*, mat_file, subject_id, start_times, out_nwb, cfg):
+def build_nwb(*, mat_file, paper_id, start_times, out_nwb, cfg):
     """Assemble and write one subject's NWB file.
 
     Parameters
     ----------
     mat_file : h5py.File
         The subject's aligned ``.mat`` file, open for reading.
-    subject_id : str
-        The raw subject id (e.g. ``ID01``), used to look up the subject
-        entry in the config.
+    paper_id : str
+        The participant's de-identified label (``S1``..``S5``), which is the
+        subject's key in the config.
     start_times : list of pandas.Timestamp
         One localized start time per recording segment, already shifted for
         de-identification.
@@ -349,8 +360,7 @@ def build_nwb(*, mat_file, subject_id, start_times, out_nwb, cfg):
     cfg : dict
         Parsed configuration (see ``config.yaml``).
     """
-    subject_cfg = cfg["subjects"][subject_id]
-    paper_id = subject_cfg["paper_id"]
+    subject_cfg = cfg["subjects"][paper_id]
 
     trajectories = mat_file["Trajectories"]
     rate = float(numpy.asarray(trajectories["Fs"][()]).item())
@@ -492,17 +502,13 @@ def build_nwb(*, mat_file, subject_id, start_times, out_nwb, cfg):
     configure_and_write_nwbfile(nwbfile, nwbfile_path=out_nwb, backend_configuration=backend_configuration)
 
 
-def convert_subject(*, mat_path, runtimes_path, out_nwb, cfg):
+def convert_subject(*, mat_path, paper_id, runtimes_path, out_nwb, cfg):
     """Convert one aligned ``.mat`` file into one NWB file."""
+    start_times = segment_start_times(runtimes_path=runtimes_path, paper_id=paper_id, cfg=cfg)
     with h5py.File(mat_path, "r") as mat_file:
-        subject_id = read_subject_id(mat_file)
-        if subject_id not in cfg["subjects"]:
-            raise ValueError(f"{mat_path} names a subject that config.yaml does not describe")
-        paper_id = cfg["subjects"][subject_id]["paper_id"]
-        start_times = segment_start_times(runtimes_path=runtimes_path, paper_id=paper_id, cfg=cfg)
         build_nwb(
             mat_file=mat_file,
-            subject_id=subject_id,
+            paper_id=paper_id,
             start_times=start_times,
             out_nwb=out_nwb,
             cfg=cfg,
@@ -531,11 +537,13 @@ def parse_args():
 def main():
     args = parse_args()
     runtimes_path = args.runtimes if args.runtimes is not None else args.mat.parent / RUNTIMES_FILENAME
+    cfg = load_cfg(args.config)
     convert_subject(
         mat_path=args.mat,
+        paper_id=paper_id_for(mat_path=args.mat, cfg=cfg),
         runtimes_path=runtimes_path,
         out_nwb=args.out,
-        cfg=load_cfg(args.config),
+        cfg=cfg,
     )
     print(f"Wrote {args.out}")
 

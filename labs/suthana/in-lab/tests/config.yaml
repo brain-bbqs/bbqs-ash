@@ -54,37 +54,39 @@ deidentification:
   max_day_offset: 365
   max_second_offset: 43200
 
-# One entry per raw subject id, as stored in the .mat file's Subject_ID.
-# `paper_id` is the de-identified label used for the NWB subject and the
-# sub-<id>/ output folder.
+# One entry per participant, under the de-identified label that names the NWB
+# subject and the sub-<id>/ output folder. `raw_sha256` is the SHA-256 digest of
+# the participant's raw .mat file. The converter recognizes a raw file by it,
+# whatever the file is called. A raw file that is replaced needs its new digest
+# here.
 #
 # `ieeg_channels` are the bipolar medial temporal lobe channels, in order, as
 # the localization table of the paper reports them. An empty entry means that
 # subject has no channel at that position; it still occupies a row in the
 # electrode table so channel indices line up with the recorded data.
 subjects:
-  ID01:
-    paper_id: 'S1'
+  S1:
+    raw_sha256: '4bf2829c18221fc40cf3fcc266408beea7e473b4c9029e8e8e5011f524dfb65e'
     age: 'P36Y'
     sex: 'M'
     ieeg_channels: ['Left HP/HP', 'Left HP/Sub', 'Right HP/HP', 'Right HP/Sub']
-  ID02:
-    paper_id: 'S2'
+  S2:
+    raw_sha256: '6d68ec4c1cc0e420e7cf6f22e69f50741cdc40eb8cae5fbaf0fe869c20191713'
     age: 'P45Y'
     sex: 'M'
     ieeg_channels: ['Left HP/PRC', 'Left PRC/PHC', 'Right PHC/Fs', '']
-  ID03:
-    paper_id: 'S3'
+  S3:
+    raw_sha256: '1eac4dde68631f21870e241668681e1d191c2505b5dae1cac6f6f9b38180a7e7'
     age: 'P24Y'
     sex: 'F'
     ieeg_channels: ['Left HP/PRC', '', 'Right HP/PRC', 'Right PRC/PHC']
-  ID04:
-    paper_id: 'S4'
+  S4:
+    raw_sha256: '981297258e16784df5f0ba894934ba74b873b8d0bfe0f35ceff6a3186413ab97'
     age: 'P39Y'
     sex: 'M'
     ieeg_channels: ['Left Amy/HP', 'Left HP/HP', 'Right Tp/PRC', 'Right PRC/HP']
-  ID05:
-    paper_id: 'S5'
+  S5:
+    raw_sha256: '457e0ca2e1105400eedd9ef07be2a27c4e427ae94454cf0d8725107ffc3cefad'
     age: 'P30Y'
     sex: 'F'
     ieeg_channels: ['Left HP/HP', 'Left HP/HP', 'Right HP/HP', 'Right HP/PHC']
